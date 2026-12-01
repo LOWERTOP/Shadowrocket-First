@@ -423,9 +423,13 @@
 >
 > [![社区资源 Kelee](https://img.shields.io/static/v1?label=社区资源&message=Kelee&color=grey&logo=safari&logoColor=white&labelColor=blue&messageColor=white)](https://hub.kelee.one/ "点击查看")
 >
-> [blackmatrix7](https://github.com/blackmatrix7) 维护的开源规则集仓库 [ios rule script](https://github.com/blackmatrix7/ios_rule_script) 将在 2026 年底 [停止维护](https://github.com/blackmatrix7/ios_rule_script/issues/1747)，并上线了闭源网站 [MagicRule](https://magicrule.pages.dev/#/c/Shadowrocket)
+> [blackmatrix7](https://github.com/blackmatrix7) 维护的开源规则集仓库 [ios rule script](https://github.com/blackmatrix7/ios_rule_script) 将在 2026 年底 [停止维护](https://github.com/blackmatrix7/ios_rule_script/issues/1747)，并上线了闭源网站 [MagicRule](https://magicrule.pages.dev/#/c/Shadowrocket)。但该网站的规则集文件名包含掩码，会在部分代理软件中难以分辨规则集地址
 >
 > [![社区资源 MagicRule](https://img.shields.io/static/v1?label=社区资源&message=MagicRule&color=grey&logo=safari&logoColor=white&labelColor=blue&messageColor=white)](https://magicrule.pages.dev/#/c/Shadowrocket "点击查看")
+> 
+> [SynlenceLab](https://github.com/SynlenceLab/) 维护的开源规则集仓库 [SynlenceRule](https://github.com/SynlenceLab/SynlenceRule) 是借鉴 [ios rule script](https://github.com/blackmatrix7/ios_rule_script) 构建方式与开源数据开发的仓库，当前已正式上线试用
+>
+> [![社区资源 SynlenceRule](https://img.shields.io/static/v1?label=社区资源&message=SynlenceRule&color=grey&logo=safari&logoColor=white&labelColor=blue&messageColor=white)](https://github.com/SynlenceLab/SynlenceRule "点击查看")
 
 ### [进阶工具](#进阶工具)
 
