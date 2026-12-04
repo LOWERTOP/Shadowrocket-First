@@ -182,7 +182,7 @@ const formattedTranslation = translatedText
       return "";
     }
 
-    const prefix = flagAdded ? "" : `${TRANSLATE_FLAG} `;
+    const prefix = flagAdded ? "" : `${TRANSLATE_FLAG}：`;
     flagAdded = true;
 
     return `> ${prefix}**${line}**`;
