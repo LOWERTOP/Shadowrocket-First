@@ -16550,7 +16550,7 @@ function patchSpotifyConfiguration(url, method, binaryBody) {
       throw new Error("nebula response has no account attributes");
     }
     modifyAttributes(message.accountAttributes);
-    console.log("spotify-proto 2026.11.10: nebula account attributes patched");
+    console.log("spotify-proto 2026.12.02: nebula account attributes patched");
   } else if (
     path === "/remote-config-resolver/v3/configuration" && method === "POST"
   ) {
@@ -16562,7 +16562,7 @@ function patchSpotifyConfiguration(url, method, binaryBody) {
     }
     // New clients ship flags unknown to this script. Keep those server values.
     overrideAssignedValues(values, true);
-    console.log("spotify-proto 2026.11.10: resolver configuration patched");
+    console.log("spotify-proto 2026.12.02: resolver configuration patched");
   } else if (path === "/bootstrap/v1/bootstrap" && method === "POST") {
     type = root.lookupType("BootstrapResponse");
     message = type.decode(binaryBody);
@@ -16572,7 +16572,7 @@ function patchSpotifyConfiguration(url, method, binaryBody) {
       customization.resolveSuccess.configuration.assignedValues,
     );
     delete message.trialsFacadeResponseV1;
-    console.log("spotify-proto 2026.11.10: bootstrap patched");
+    console.log("spotify-proto 2026.12.02: bootstrap patched");
   } else if (
     path === "/user-customization-service/v1/customize" && method === "POST"
   ) {
@@ -16582,7 +16582,7 @@ function patchSpotifyConfiguration(url, method, binaryBody) {
       message.success.accountAttributesSuccess.accountAttributes,
       message.success.resolveSuccess.configuration.assignedValues,
     );
-    console.log("spotify-proto 2026.11.10: customize patched");
+    console.log("spotify-proto 2026.12.02: customize patched");
   } else {
     console.log(`spotify-proto: unsupported request ${method} ${path}`);
     return;
@@ -16653,6 +16653,7 @@ function modifyAttributes(attributes) {
   attributes["nft-disabled"] = { stringValue: "1" };
   attributes["offline"] = { boolValue: true }; // allow downloading
   attributes["on-demand"] = { boolValue: true };
+  attributes["pick-and-shuffle"] = { boolValue: false };
   attributes["payments-initial-campaign"] = { stringValue: "default" };
   attributes["player-license"] = { stringValue: "premium" };
   attributes["player-license-v2"] = { stringValue: "premium" };
@@ -16709,6 +16710,17 @@ function modifyAttributes(attributes) {
 //   console.log(`成功覆盖${num}个字段`);
 // }
 
+function isFreeTierQueueValue(value) {
+  const { scope, name } = value.propertyId;
+  // MFT+ uses a separate queue UI and player path with free-tier edit gates.
+  // Experiment IDs change between accounts; match the feature identity instead.
+  return scope === "ios-feature-queue" ||
+    name === "enable_mft_plus_queue" ||
+    name === "enable_mft_plus_extended_queue" ||
+    name === "is_remove_from_queue_enabled_for_mft_plus" ||
+    name === "is_reordering_for_mft_plus_allowed";
+}
+
 function overrideAssignedValues(target, preserveUnspecified = false) {
   console.log("正在进行合并覆盖......");
 
@@ -16731,7 +16743,7 @@ function overrideAssignedValues(target, preserveUnspecified = false) {
     const key = `${item.propertyId.scope}::${item.propertyId.name}`;
 
     // blacklist 直接跳过
-    if (blacklistSet.has(key)) {
+    if (blacklistSet.has(key) || isFreeTierQueueValue(item)) {
       n++;
       continue;
     }
@@ -16745,7 +16757,7 @@ function overrideAssignedValues(target, preserveUnspecified = false) {
   for (const item of target) {
     const key = `${item.propertyId.scope}::${item.propertyId.name}`;
 
-    if (blacklistSet.has(key)) {
+    if (blacklistSet.has(key) || isFreeTierQueueValue(item)) {
       n++;
       continue;
     } // blacklist 过滤
