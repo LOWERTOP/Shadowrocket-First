@@ -9,6 +9,12 @@
 [Rule]
 # 以下为该软件部分去广告规则
 # DOMAIN-KEYWORD,googleads,REJECT
+DOMAIN-SUFFIX,blueduckredapple.com,REJECT
+DOMAIN-SUFFIX,lazybumblebee.com,REJECT
+DOMAIN-SUFFIX,appgrowth.com,REJECT
+DOMAIN-SUFFIX,everestop.io,REJECT
+DOMAIN-SUFFIX,bidmachine.io,REJECT
+
 DOMAIN-SUFFIX,eqt-gc.rendering.sharethrough.com,REJECT
 DOMAIN-SUFFIX,sdkc.vervegroupinc.net,REJECT
 DOMAIN-SUFFIX,api.nextgen.verve.net,REJECT
