@@ -17327,7 +17327,7 @@ $done({ body });
       const translated = lrc(result.tlyric?.lyric), alternatives = [];
       if (/^zh(?:-|$)/i.test(target) && translated.length) {
         const aligned = lines.map(line => translated.find(t => Math.abs(t.start - line.start) <= 150)?.words || "");
-        if (aligned.some(Boolean) && matchesTarget(aligned.join(" "))) alternatives.push({ language: "zh", lines: aligned });
+        if (aligned.some(Boolean) && matchesTarget(aligned.join(" "))) alternatives.push({ language: "z1", lines: aligned });
       }
       return { sync: words.length ? 2 : 1, lines, provider: "NeteaseMusic", providerId: String(song.id), alternatives };
     }
@@ -17467,13 +17467,20 @@ $done({ body });
   // merged the last line of one segment with the first line of the next
   // whenever Google returned one segment per line, so the line count never
   // matched and the translation was thrown away.
+  // [2026-12-04] Google now ends every sentence with "\n" for en->zh, so
+  // splitting a sentence yields a trailing "" that doubles the line count
+  // (28 -> 55) and forces the per-line retry, which burns the 18 s
+  // deadline and discards the whole translation. Drop only the trailing
+  // empty segment of each sentence; interior "\n" still splits lines.
   function gtxLines(data) {
     const sentences = data?.[0];
     if (!Array.isArray(sentences)) return null;
     const lines = [];
     for (const row of sentences) {
       const text = String(row?.[0] || "").replace(/\r/g, "");
-      for (const part of text.split("\n")) lines.push(part);
+      const parts = text.split("\n");
+      if (parts.length > 1 && parts[parts.length - 1] === "") parts.pop();
+      for (const part of parts) lines.push(part);
     }
     while (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
     return lines;
@@ -17594,7 +17601,10 @@ $done({ body });
     return null;
   }
   async function translations(id, lines, alternatives, provider) {
-    if (!translate || alternatives.some(a => languageKey(a.language) === languageKey(target))) return null;
+    // Skip when the official response already has a Chinese translation,
+    // or when a "z1" alternative (this module's own translation marker,
+    // from the 2025 app2smile-based script) is already present.
+    if (!translate || alternatives.some(a => languageKey(a.language) === languageKey(target) || languageKey(a.language) === "z1")) return null;
     if (lyricsAlreadyTarget(lines)) return null;
     const source = lines.map(line => line.words).join("\n"), saved = cache().tracks[id]?.translations?.[target];
     if (saved?.source === source && saved.expires > now()) {
@@ -17733,7 +17743,11 @@ $done({ body });
     const alternatives = list.filter(f => f.number === 9 && f.wire === 2).map(f => { const row = fields(f.payload); return { language: str(row, 1), lines: row.filter(x => x.number === 2 && x.wire === 2).map(x => text(x.payload)) }; });
     return { top, lyric, list, lines, alternatives };
   }
-  const alternative = value => blob(9, join([string(1, value.language), ...value.lines.map(line => string(2, line))]));
+  // Alternative (translation) lines are plain strings in the protobuf
+  // format (Alternative: language string + repeated string lines, per the
+  // proto schema in the 2025 app2smile-based script). The 2026-12-04 v2
+  // change to message lines was wrong for proto and is reverted here.
+  const alternative = value => blob(9, join([string(1, value.language), ...value.lines.map(line => string(2, typeof line === "string" ? line : String(line.words || ""))) ]));
   function encodeLyrics(result) {
     return join([
       scalar(1, result.sync),
@@ -17815,9 +17829,51 @@ $done({ body });
         const payload = join([...native.list.filter(f => !(f.number === 8 && f.wire === 0)).map(f => f.raw), scalar(8, Number(native.alternatives.length > 0))]);
         return response(join(native.top.map(f => f === native.lyric ? blob(1, payload) : f.raw)), 200, format);
       }
-      const extra = { language: languageKey(target), lines: translated };
+      // [2026-12-05] Default bilingual display: replicate the
+      // Traditional-to-Simplified mechanism (which rewrites the main lines
+      // in place, so the client shows the converted text with no button
+      // needed). Merge each translated line into its main line as
+      // "original\ntranslation", so the lyrics view shows both languages
+      // by default. The appended alternative is kept as well, so the
+      // translate button still offers the translation alone. The write-back
+      // mirrors the SIMPLIFIED_TARGET block above: JSON writes into the
+      // document, proto rebuilds the line fields in native.list.
+      for (let i = 0; i < native.lines.length; i++) {
+        const t = translated[i];
+        if (t && t !== native.lines[i].words) native.lines[i].words = native.lines[i].words + "\n" + t;
+      }
+      if (format === "json" && document?.lyrics) {
+        for (let i = 0; i < (document.lyrics.lines || []).length; i++) {
+          if (native.lines[i]) document.lyrics.lines[i].words = native.lines[i].words;
+        }
+      } else if (native.list) {
+        let li = 0;
+        for (const f of native.list) {
+          if (f.number === 2 && f.wire === 2) {
+            const line = native.lines[li++];
+            if (!line) continue;
+            const row = fields(f.payload), parts = [];
+            for (const sub of row) {
+              if (sub.number === 2 && sub.wire === 2) parts.push(string(2, line.words));
+              else parts.push(sub.raw);
+            }
+            f.raw = blob(2, join(parts));
+          }
+        }
+      }
+      // [2026-12-05] Appended translation uses language "z1", extracted
+      // from the 2025 app2smile-based script in the user's repo
+      // (JS/spotify-lyric.js @ 081dc016ac61): that version marked its
+      // translation alternative with language "z1" and the client then
+      // displayed bilingual lyrics by default, instead of hiding the
+      // translation behind the menu. Timed lines: copy the main lines'
+      // timestamps so the client can sync the translation. JSON uses full
+      // line objects (startTimeMs / words / syllables / endTimeMs,
+      // endTimeMs "0" as in Spotify's own data); proto encodes each
+      // alternative line as a plain string (per the Alternative schema).
+      const extra = { language: "z1", lines: translated.map((words, i) => ({ start: native.lines[i]?.start || 0, words })) };
       if (format === "json") {
-        document.lyrics.alternatives = [...native.alternatives, extra]; document.lyrics.showTranslation = true;
+        document.lyrics.alternatives = [...native.alternatives, { language: extra.language, lines: extra.lines.map(line => ({ startTimeMs: String(line.start), words: line.words, syllables: [], endTimeMs: "0" })) }]; document.lyrics.showTranslation = true;
         return response(utf8(JSON.stringify(document)), 200, format);
       }
       const payload = join([...native.list.filter(f => !(f.number === 8 && f.wire === 0)).map(f => f.raw), scalar(8, 1), alternative(extra)]);
@@ -17832,10 +17888,22 @@ $done({ body });
       try { translated = await translations(id, result.lines, output.alternatives, result.provider); }
       catch (_) { console.log("Spotify lyrics: translation unavailable"); }
     }
-    // Original button-based translation: lines stay in the original
-    // language; the translation goes ONLY into alternatives, and
-    // showTranslation=true makes the lyrics-page translate button appear.
-    if (translated) output.alternatives.push({ language: languageKey(target), lines: translated });
+    // Appended translation uses language "z1" (see the note above): the
+    // 2025 app2smile-based script marked its translation alternative with
+    // "z1", and the client then displayed bilingual lyrics by default.
+    // Lines stay in the original language; the translation goes ONLY into
+    // alternatives, and showTranslation=true makes the lyrics-page
+    // translate button appear.
+    if (translated) output.alternatives.push({ language: "z1", lines: translated });
+    // [2026-12-05] Default bilingual display (same mechanism as the native
+    // branch): merge the translation into the main lines, so the lyrics
+    // view shows both languages without tapping the translate button.
+    // The response below is built from output.lines, so the rewrite
+    // carries into both the JSON document and the proto encoding.
+    if (translated) for (let i = 0; i < output.lines.length; i++) {
+      const t = translated[i];
+      if (t && t !== output.lines[i].words) output.lines[i].words = output.lines[i].words + "\n" + t;
+    }
     if (format === "json") return response(utf8(JSON.stringify({ lyrics: {
       syncType: ["UNSYNCED", "LINE_SYNCED", "SYLLABLE_SYNCED"][output.sync],
       lines: output.lines.map(line => ({ startTimeMs: String(line.start), words: line.words, syllables: line.syllables || [], endTimeMs: String(line.end || 0) })),
