@@ -14,6 +14,8 @@ DOMAIN-SUFFIX,lazybumblebee.com,REJECT
 DOMAIN-SUFFIX,appgrowth.com,REJECT
 DOMAIN-SUFFIX,everestop.io,REJECT
 DOMAIN-SUFFIX,bidmachine.io,REJECT
+DOMAIN-SUFFIX,ampaeservices.com,REJECT
+DOMAIN-SUFFIX,thecatmachine.com,REJECT
 
 DOMAIN-SUFFIX,eqt-gc.rendering.sharethrough.com,REJECT
 DOMAIN-SUFFIX,sdkc.vervegroupinc.net,REJECT
