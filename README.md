@@ -225,6 +225,12 @@
 > **模块的生效需要遵循自上而下的 [优先级顺序](https://github.com/LOWERTOP/Shadowrocket#%E8%A7%84%E5%88%99%E4%BC%98%E5%85%88%E7%BA%A7)** <br>
 > **部分模块的生效需要清除相应的程序的缓存或者重新安装**
 
+> **[Siri 大模型模块](https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/SiriLLM.module)**
+> 
+> > **仅支持 Shadowrocket 2.2.94 及以上版本。**本模块原作者为 [baby](https://github.com/githubdulong/Script)，本仓仅做汉化与兼容性微调。把 Siri 的通用问答和画图改成用自己的大模型，写作工具和视觉智能也一并接管，每一项都能单独开关，支持 Grok / Claude / GPT / Gemini / DeepSeek 和 OpenAI 兼容中转。支持 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)** 填写密钥和模型名，也可在设置面板里改：iOS 设置 → 千问 → 反馈与申诉
+> >
+> > [![安装模块 本仓版本](https://img.shields.io/static/v1?label=安装模块&message=本仓版本&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/SiriLLM.module "一键安装本模块")
+> 
 > **[Spotify 模块](https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/Spotify.sgmodule)**
 > 
 > > 模块主要代码来自 [Reukix](https://github.com/Reukix)，原则上可以启用会员配置，包含去除首页广告和播放页广告。支持 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)**，可以调整歌词等选项，模块在原版代码的基础上增加百度翻译服务，原则上启用百度翻译后可以支持所有语言歌词的翻译，并可更大程度上避免翻译失效的问题。同时提供 [Reukix](https://github.com/Reukix) 的原始版本，各版本的差异和有效性请自行测试
