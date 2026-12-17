@@ -227,7 +227,7 @@
 
 > **[Siri 大模型模块](https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/SiriLLM.module)**
 > 
-> > **Shadowrocket 仅支持 2.2.94 (3543) 及以上版本**
+> > **Shadowrocket 需要 2.2.94 (3543) 及以上版本才能获得完整支持，低于此版本则仅支持部分主要功能**
 > > 
 > > 本模块原作者为 [baby](https://github.com/SirilLM/siri-llm)，上游资源为 [SirilLM/siri-llm](https://github.com/SirilLM/siri-llm)，本仓仅做汉化与兼容性微调。把 Siri 的通用问答和画图改成用自己的大模型，写作工具和视觉智能也一并接管，每一项都能单独开关，支持 Grok / Claude / ChatGPT / Gemini / DeepSeek 和 OpenAI 兼容中转，DeepSeek 还可打开联网搜索并附来源卡片。支持 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)** 填写密钥和模型名，也可在设置面板里改：iOS 设置 → 千问 → 反馈与申诉
 > >
