@@ -3,9 +3,7 @@
 #!icon=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/img/Teld.png
 #!desc=阻断开屏广告聚合与各家广告 SDK，屏蔽 App 广告位接口，可选屏蔽福利中心与电站详情推广位、统计埋点，支持编辑参数
 #!arguments=屏蔽弹窗:true, 屏蔽推广:true, 统计策略:REJECT
-# 记录签到:false, 自动签到:false, 签到时间:10 8 * * *
 #!arguments-desc=🔘 屏蔽弹窗: 清空 App 广告位接口 (CMS-GetAppAd) \n🔘 屏蔽推广: 清空商城轮播、PLUS 促销、券包售卖、福利群二维码与电站详情 Banner 推广 (ATMS-MissioncenterSlideshow)，默认开启但可能误伤券包购买入口 \n🔘 统计策略: 友盟、Bugly、字节埋点与 H5 统计上报，默认 REJECT，填 DIRECT 可放行
-# \n🔘 记录签到: 在 App 内手动签到时保存请求与登录态到本机，供自动签到使用 \n🔘 自动签到: 按下方时间自动重放已记录的签到请求，实验性，令牌过期会失败并通知 \n🔘 签到时间: 五段式 cron 表达式，默认每天 08:10
 #!author=LOWERTOP
 #!homepage=https://github.com/LOWERTOP/Shadowrocket-First
 
@@ -41,10 +39,6 @@ DOMAIN,pingjs.qq.com,{{{统计策略}}}
 http-response-jq ^https?:\/\/sgi\.teld\.(cn|cc)\/api\/[Ii]nvoke\?SID=CMS-GetAppAd 'if {{{屏蔽弹窗}}} == true then (if (.data | type) == "array" then .data = [] elif (.data | type) == "object" then .data = {} else . end) else . end'
 # 福利中心、商城与电站详情推广位：商城轮播、PLUS 促销、券包售卖、福利群二维码、电站详情 Banner (ATMS-MissioncenterSlideshow)
 http-response-jq ^https?:\/\/sgi\.teld\.(cn|cc)\/api\/[Ii]nvoke\?SID=(Mall-Banner-GetPageTypeBanners|ATMS-PLUSV3-QueryBenefitPromotion|CMS-QueryCouponSaleList|AAPI-V0700-GetSocialGroupQRCodeList|ATMS-MissioncenterSlideshow) 'if {{{屏蔽推广}}} == true then (if (.data | type) == "array" then .data = [] elif (.data | type) == "object" then .data = {} else . end) else . end'
-
-[Script]
-# 特来电-记录签到 = type=http-request,pattern=^https?:\/\/sgi\.teld\.(cn|cc)\/api\/[Ii]nvoke\?SID=ProSrv-CompleteCheckInTask,requires-body=1,max-size=0,timeout=10,script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/Teld.js,argument=record={{{记录签到}}}
-# 特来电-自动签到 = type=cron,cronexp="{{{签到时间}}}",timeout=30,wake-system=1,script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/Teld.js,argument=auto={{{自动签到}}}
 
 [MITM]
 hostname = %APPEND% sgi.teld.cn, sgi.teld.cc
