@@ -1,4 +1,7 @@
 // Spotify (merged single script) — home + search + lyrics + proto in one file.
+// Updated 2026-12-25: merged Reukix/ukix v2026.12.24.1 (0818952e) lyrics
+// Cache-Control de-duplication + proto preroll/ad flag fixes; all local
+// customisations (Baidu Translate, bilingual lines, cache v3) retained.
 // Built 2026-11-17 from Reukix/ukix main:
 //   Spotify-home.js (home brand-ad removal), Spotify-search.js (search ad removal),
 //   Spotify-lyrics.js (lyrics + translation, fixed 2026-11-17, + Baidu Translate),
@@ -4961,7 +4964,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1115129",
     },
     boolValue: {
-      value: true,
+      value: false,
     },
   },
   {
@@ -5623,7 +5626,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1174191",
     },
     boolValue: {
-      value: true,
+      value: false,
     },
   },
   {
@@ -6231,7 +6234,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1227982",
     },
     boolValue: {
-      value: true,
+      value: false,
     },
   },
   {
@@ -7347,7 +7350,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1259113",
     },
     boolValue: {
-      value: true,
+      value: false,
     },
   },
   {
@@ -7467,7 +7470,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1261510",
     },
     boolValue: {
-      value: true,
+      value: false,
     },
   },
   {
@@ -7481,7 +7484,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1261510",
     },
     boolValue: {
-      value: true,
+      value: false,
     },
   },
   {
@@ -9137,7 +9140,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1162495",
     },
     boolValue: {
-      value: true,
+      value: false,
     },
   },
   {
@@ -9151,7 +9154,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1162495",
     },
     boolValue: {
-      value: true,
+      value: false,
     },
   },
   {
@@ -9179,7 +9182,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1162495",
     },
     intValue: {
-      value: 750,
+      value: 0,
     },
   },
   {
@@ -14587,7 +14590,7 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealmId: "1258556",
     },
     boolValue: {
-      value: true,
+      value: false,
     },
   },
   {
@@ -16479,20 +16482,6 @@ const blacklist = [
   },
   {
     propertyId: {
-      scope: "ios-feature-contextualshuffle",
-      name: "is_enabled_for_on_demand_trial",
-    },
-    metadata: {
-      policyId: "194505",
-      externalRealm: "exp-planner",
-      externalRealmId: "1226379",
-    },
-    boolValue: {
-      value: true,
-    },
-  },
-  {
-    propertyId: {
       scope: "ios-remoteconfiguration-bootstrap-impl",
       name: "login_trials_enabled",
     },
@@ -16517,20 +16506,6 @@ const blacklist = [
       value: true,
     },
   },
-  {
-    propertyId: {
-      scope: "ios-feature-contextualshuffle",
-      name: "is_enabled_for_on_demand_trial",
-    },
-    metadata: {
-      policyId: "194505",
-      externalRealm: "exp-planner",
-      externalRealmId: "1226379",
-    },
-    boolValue: {
-      value: true,
-    },
-  },
 ];
 
   // ================= proto patch functions =================
@@ -16550,7 +16525,7 @@ function patchSpotifyConfiguration(url, method, binaryBody) {
       throw new Error("nebula response has no account attributes");
     }
     modifyAttributes(message.accountAttributes);
-    console.log("spotify-proto 2026.12.02: nebula account attributes patched");
+    console.log("spotify-proto 2026.12.24: nebula account attributes patched");
   } else if (
     path === "/remote-config-resolver/v3/configuration" && method === "POST"
   ) {
@@ -16562,7 +16537,7 @@ function patchSpotifyConfiguration(url, method, binaryBody) {
     }
     // New clients ship flags unknown to this script. Keep those server values.
     overrideAssignedValues(values, true);
-    console.log("spotify-proto 2026.12.02: resolver configuration patched");
+    console.log("spotify-proto 2026.12.24: resolver configuration patched");
   } else if (path === "/bootstrap/v1/bootstrap" && method === "POST") {
     type = root.lookupType("BootstrapResponse");
     message = type.decode(binaryBody);
@@ -16572,7 +16547,7 @@ function patchSpotifyConfiguration(url, method, binaryBody) {
       customization.resolveSuccess.configuration.assignedValues,
     );
     delete message.trialsFacadeResponseV1;
-    console.log("spotify-proto 2026.12.02: bootstrap patched");
+    console.log("spotify-proto 2026.12.24: bootstrap patched");
   } else if (
     path === "/user-customization-service/v1/customize" && method === "POST"
   ) {
@@ -16582,7 +16557,7 @@ function patchSpotifyConfiguration(url, method, binaryBody) {
       message.success.accountAttributesSuccess.accountAttributes,
       message.success.resolveSuccess.configuration.assignedValues,
     );
-    console.log("spotify-proto 2026.12.02: customize patched");
+    console.log("spotify-proto 2026.12.24: customize patched");
   } else {
     console.log(`spotify-proto: unsupported request ${method} ${path}`);
     return;
@@ -17758,7 +17733,7 @@ $done({ body });
   }
   function response(body, status, format) {
     const headers = { ...($response.headers || {}) };
-    for (const key of Object.keys(headers)) if (["content-length", "content-encoding", "transfer-encoding", "content-type", "etag"].includes(key.toLowerCase())) delete headers[key];
+    for (const key of Object.keys(headers)) if (["content-length", "content-encoding", "transfer-encoding", "content-type", "cache-control", "etag"].includes(key.toLowerCase())) delete headers[key];
     headers["Content-Type"] = format === "json" ? "application/json; charset=utf-8" : "application/x-protobuf";
     headers["Cache-Control"] = "private, no-store";
     return { status, headers, body };
