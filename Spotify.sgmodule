@@ -1,5 +1,5 @@
 #!name=🆂🅿🅾🆃🅸🅵🆈 声破天解锁
-#!icon=https://raw.githubusercontent.com/LOWERTOP/ShadowRule/refs/heads/master/icon/color/spotify.png
+#!icon=https://raw.githubusercontent.com/LOWERTOP/ShadowRule/master/icon/color/spotify.png
 #!desc=会员配置、首页与播放页去广告，集成歌词补全，默认启用双语翻译。支持编辑参数，可以调整歌词部分选项，增加百度翻译开放平台服务以增强翻译成功率。模块的生效需要开启HTTP/2解密。脚本来源：Reukix。Based on @Reukix v2026.12.24.1
 #!category=去广告
 #!arguments=歌词补全:"true",歌词翻译:"true",翻译语言:"zh-CN",百度翻译:"false",翻译账户:"自行申请并填写",翻译密钥:"自行申请并填写"
