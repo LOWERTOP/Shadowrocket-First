@@ -1,6 +1,6 @@
 #!name=🆂🅿🅾🆃🅸🅵🆈 声破天解锁
 #!icon=https://raw.githubusercontent.com/LOWERTOP/ShadowRule/master/icon/color/spotify.png
-#!desc=会员配置、首页与播放页去广告，集成歌词补全，默认启用双语翻译。支持七级翻译自动回退（网易人工 → 百度 API → Edge → 腾讯 TranSmart → Google GTX → Google Dict → MyMemory），内置 15 分钟失败冷却记忆、同语言跳过与繁转简处理。模块的生效需要开启HTTP/2解密。脚本来源：Reukix。Based on @Reukix v2026.12.24.1
+#!desc=会员配置、首页与播放页去广告，集成歌词补全，默认启用双语翻译。支持七级翻译自动回退（网易人工 → 百度 API → Edge → 腾讯 TranSmart → Google GTX → Google Dict → MyMemory），内置 15 分钟失败冷却记忆、同语言跳过与繁转简处理。模块的生效需要开启HTTP/2解密。Based on @Reukix v2026.12.24.1
 #!category=去广告
 #!arguments=歌词补全:"true",歌词翻译:"true",翻译语言:"zh-CN",百度翻译:"false",翻译账户:"自行申请并填写",翻译密钥:"自行申请并填写"
 #!arguments-desc=\n\n模块说明：请停用其他 Spotify 歌词模块，避免重复处理同一接口。若歌词存在官方歌词则优先选用；外部歌词按歌名、歌手和时长匹配；翻译依次回退：网易人工（中文目标）→ 百度官方 API（选填）→ Edge 免 Token 数组接口 → 腾讯 TranSmart 免 Key 数组接口 → Google GTX（POST）→ Google Dict（POST）→ MyMemory（兜底），并内置 15 分钟失败冷却记忆与同语言自动跳过。繁转简自动跳过 TranSmart。 \n\n脚本来源：Reukix \n\n歌词补全：启用歌词补全 \n\n歌词翻译：启用歌词翻译 \n\n翻译语言：翻译目标语言，默认 zh-CN \n\n百度翻译：启用百度翻译 \n\n翻译账户：百度翻译开放平台的 APP ID \n\n翻译密钥：百度翻译开放平台的密钥
