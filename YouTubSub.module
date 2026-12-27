@@ -1,6 +1,6 @@
 #!name=🆈🅾🆄🆃🆄🅱🅴 双语字幕
 #!icon=https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/YouTube_01.png
-#!desc=拦截 YouTube 原文字幕并调用 Google 翻译，支持在参数编辑内自定义双语/仅译文模式及目标语言。
+#!desc=拦截 YouTube 原文字幕并实时翻译，内置多引擎自动回退（Google GTX -> Google Dict -> MyMemory），支持双语/仅译文、目标语言及短缓存去重。
 #!category=媒体增强
 #!arguments=模式:trans,语言:zh-Hans
 #!arguments-desc=模式：显示模式（bilingual=双语，trans=仅译文）\n语言：目标语言代码（zh-Hans=简中，zh-Hant=繁中，en=英文，ja=日文）
@@ -12,7 +12,7 @@ AND,((DOMAIN-SUFFIX,youtube.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
 AND,((DOMAIN,youtubei.googleapis.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
 
 [Script]
-YT-Sub-Google = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=20,argument="mode={{{模式}}}&lang={{{语言}}}",script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/YT-Sub.js
+YT-Sub-Google = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=25,argument=mode={{{模式}}}&lang={{{语言}}},script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/YT-Sub.js?v=6
 
 [MITM]
 hostname = %APPEND% www.youtube.com, m.youtube.com, youtubei.googleapis.com
