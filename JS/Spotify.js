@@ -17018,6 +17018,9 @@ $done({ body });
   }
   const enabled = args.Lyrics !== "false";
   const translate = args.Translate !== "false";
+  const translationFirstRaw = String(args.TranslationFirst ?? "").trim().toLowerCase();
+  const translationFirst = !["false", "0", "off", "no"].includes(translationFirstRaw);
+  const mergeBilingual = (orig, t) => (t && t !== orig) ? (translationFirst ? (t + "\n" + orig) : (orig + "\n" + t)) : orig;
   const target = /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(args.TargetLanguage || "") ? args.TargetLanguage : "zh-CN";
   // Baidu Translate (optional, user-supplied credentials). When enabled it is
   // the second-choice translation provider, after Netease human translation.
@@ -18170,7 +18173,7 @@ $done({ body });
         const origNativeWords = native.lines.map(l => l.words);
         for (let i = 0; i < native.lines.length; i++) {
           const t = lineText(existingNative[i]);
-          if (t && t !== origNativeWords[i]) native.lines[i].words = origNativeWords[i] + "\n" + t;
+          native.lines[i].words = mergeBilingual(origNativeWords[i], t);
         }
         if (format === "json" && document?.lyrics) {
           for (let i = 0; i < (document.lyrics.lines || []).length; i++) {
@@ -18217,7 +18220,7 @@ $done({ body });
       const origNativeWords = native.lines.map(l => l.words);
       for (let i = 0; i < native.lines.length; i++) {
         const t = lineText(translated[i]);
-        if (t && t !== native.lines[i].words) native.lines[i].words = native.lines[i].words + "\n" + t;
+        native.lines[i].words = mergeBilingual(native.lines[i].words, t);
       }
       if (format === "json" && document?.lyrics) {
         for (let i = 0; i < (document.lyrics.lines || []).length; i++) {
@@ -18272,7 +18275,7 @@ $done({ body });
       output.alternatives.push({ language: altTag, lines: translated.map((words, i) => lineText(words) || origExtWords[i] || "") });
       for (let i = 0; i < output.lines.length; i++) {
         const t = lineText(translated[i]);
-        if (t && t !== origExtWords[i]) output.lines[i].words = origExtWords[i] + "\n" + t;
+        output.lines[i].words = mergeBilingual(origExtWords[i], t);
       }
     } else if (translate) {
       const existingExt = findExistingTranslation(output.lines, output.alternatives);
@@ -18285,7 +18288,7 @@ $done({ body });
         }
         for (let i = 0; i < output.lines.length; i++) {
           const t = lineText(existingExt[i]);
-          if (t && t !== origExtWords[i]) output.lines[i].words = origExtWords[i] + "\n" + t;
+          output.lines[i].words = mergeBilingual(origExtWords[i], t);
         }
       }
     }
