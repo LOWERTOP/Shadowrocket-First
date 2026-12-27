@@ -45,6 +45,12 @@
 > 
 > [![安装模块 Discord](https://img.shields.io/static/v1?label=安装模块&message=Discord&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/Discord.sgmodule "一键安装本模块")
 
+### [YouTube 双语字幕](#youtube-双语字幕)
+
+> 模块拦截 YouTube 原文字幕并调用 Google 翻译对字幕进行翻译并实时回填。模块默认使用单语简体中文模式，支持在 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)** 内自定义 **双语/仅译文** 模式及支持填写标准的 Google 语言代码进行自定义 **目标语言** 
+> 
+> [![安装模块 双语字幕](https://img.shields.io/static/v1?label=安装模块&message=双语字幕&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/YouTubSub.module "一键安装本模块")
+
 ### [红果果皮箱](#红果果皮箱)
 
 > 本模块主要以规则的方式去除 **红果短剧** 的部分广告并放行可能影响其他应用的地址<br>
