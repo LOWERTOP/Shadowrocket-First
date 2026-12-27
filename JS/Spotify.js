@@ -17359,7 +17359,7 @@ $done({ body });
         const aligned = alignNetease(lines, translated);
         if (aligned) {
           const origWords = lines.map(l => l.words);
-          alternatives.push({ language: "z1", lines: aligned.map((w, i) => lineText(w) ? w : origWords[i]) });
+          alternatives.push({ language: SIMPLIFIED_TARGET ? "zh-Hans" : target, lines: aligned.map((w, i) => lineText(w) ? w : origWords[i]) });
         }
       }
       return { sync: words.length ? 2 : 1, lines, provider: "NeteaseMusic", providerId: String(song.id), alternatives };
@@ -17900,12 +17900,22 @@ $done({ body });
     }
     return null;
   }
+  function findExistingTranslation(lines, alternatives) {
+    if (!Array.isArray(alternatives) || !alternatives.length) return null;
+    for (const a of alternatives) {
+      const k = languageKey(a?.language);
+      if ((k === languageKey(target) || k === "z1") && isQualityTranslation(lines, a.lines, 0.6)) {
+        return a.lines.map(lineText);
+      }
+    }
+    return null;
+  }
   async function translations(id, lines, alternatives, provider) {
     // Skip when the official response already has a Chinese translation,
     // or when a "z1" alternative (this module's own translation marker,
     // from the 2025 app2smile-based script) is already present.
     if (!translate) return null;
-    if (alternatives.some(a => (languageKey(a.language) === languageKey(target) || languageKey(a.language) === "z1") && isQualityTranslation(lines, a.lines, 0.6))) return null;
+    if (findExistingTranslation(lines, alternatives)) return null;
     if (lyricsAlreadyTarget(lines)) return null;
     const source = lines.map(line => line.words).join("\n"), saved = cache().tracks[id]?.translations?.[target];
     if (saved?.source === source && saved.expires > now()) {
@@ -18111,6 +18121,38 @@ $done({ body });
       }
       let translated;
       try { translated = await translations(id, native.lines, native.alternatives); } catch (_) { console.log("Spotify lyrics: translation unavailable"); }
+      const existingNative = !translated && translate ? findExistingTranslation(native.lines, native.alternatives) : null;
+      if (existingNative) {
+        const { covered, total } = coverageStats(native.lines, existingNative);
+        console.log(`Spotify lyrics: hit native-alt (merged ${covered}/${total})`);
+        const origNativeWords = native.lines.map(l => l.words);
+        for (let i = 0; i < native.lines.length; i++) {
+          const t = lineText(existingNative[i]);
+          if (t && t !== origNativeWords[i]) native.lines[i].words = origNativeWords[i] + "\n" + t;
+        }
+        if (format === "json" && document?.lyrics) {
+          for (let i = 0; i < (document.lyrics.lines || []).length; i++) {
+            if (native.lines[i]) document.lyrics.lines[i].words = native.lines[i].words;
+          }
+          return response(utf8(JSON.stringify(document)), 200, format);
+        } else if (native.list) {
+          let li = 0;
+          for (const f of native.list) {
+            if (f.number === 2 && f.wire === 2) {
+              const line = native.lines[li++];
+              if (!line) continue;
+              const row = fields(f.payload), parts = [];
+              for (const sub of row) {
+                if (sub.number === 2 && sub.wire === 2) parts.push(string(2, line.words));
+                else parts.push(sub.raw);
+              }
+              f.raw = blob(2, join(parts));
+            }
+          }
+          const payload = join([...native.list.filter(f => !(f.number === 8 && f.wire === 0)).map(f => f.raw), scalar(8, Number(native.alternatives.length > 0))]);
+          return response(join(native.top.map(f => f === native.lyric ? blob(1, payload) : f.raw)), 200, format);
+        }
+      }
       if (!translated) {
         // No translation (already the target language, or translation
         // disabled/failed). If the native lyrics were converted to
@@ -18164,7 +18206,7 @@ $done({ body });
       // line objects (startTimeMs / words / syllables / endTimeMs,
       // endTimeMs "0" as in Spotify's own data); proto encodes each
       // alternative line as a plain string (per the Alternative schema).
-      const extra = { language: "z1", lines: translated.map((words, i) => ({ start: native.lines[i]?.start || 0, words: lineText(words) || origNativeWords[i] || "" })) };
+      const extra = { language: SIMPLIFIED_TARGET ? "zh-Hans" : target, lines: translated.map((words, i) => ({ start: native.lines[i]?.start || 0, words: lineText(words) || origNativeWords[i] || "" })) };
       if (format === "json") {
         document.lyrics.alternatives = [...native.alternatives, { language: extra.language, lines: extra.lines.map(line => ({ startTimeMs: String(line.start), words: line.words, syllables: [], endTimeMs: "0" })) }]; document.lyrics.showTranslation = true;
         return response(utf8(JSON.stringify(document)), 200, format);
@@ -18175,30 +18217,34 @@ $done({ body });
     const result = await external(id);
     if (!result) return {};
     // Clone cached data so a request with translation disabled cannot erase it.
-    const output = { ...result, alternatives: translate ? [...result.alternatives] : [] };
+    const output = { ...result, lines: result.lines.map(l => ({ ...l })), alternatives: translate ? result.alternatives.map(a => ({ ...a, lines: Array.isArray(a.lines) ? [...a.lines] : [] })) : [] };
     let translated = null;
     if (translate) {
-      try { translated = await translations(id, result.lines, output.alternatives, result.provider); }
+      try { translated = await translations(id, output.lines, output.alternatives, result.provider); }
       catch (_) { console.log("Spotify lyrics: translation unavailable"); }
     }
-    // Appended translation uses language "z1" (see the note above): the
-    // 2025 app2smile-based script marked its translation alternative with
-    // "z1", and the client then displayed bilingual lyrics by default.
-    // Lines stay in the original language; the translation goes ONLY into
-    // alternatives, and showTranslation=true makes the lyrics-page
-    // translate button appear.
+    const altTag = SIMPLIFIED_TARGET ? "zh-Hans" : target;
     if (translated) {
       const origExtWords = output.lines.map(l => l.words);
-      output.alternatives = output.alternatives.filter(a => languageKey(a.language) !== "z1");
-      output.alternatives.push({ language: "z1", lines: translated.map((words, i) => lineText(words) || origExtWords[i] || "") });
-      // [2026-12-05] Default bilingual display (same mechanism as the native
-      // branch): merge the translation into the main lines, so the lyrics
-      // view shows both languages without tapping the translate button.
-      // The response below is built from output.lines, so the rewrite
-      // carries into both the JSON document and the proto encoding.
+      output.alternatives = output.alternatives.filter(a => languageKey(a.language) !== "z1" && languageKey(a.language) !== languageKey(target));
+      output.alternatives.push({ language: altTag, lines: translated.map((words, i) => lineText(words) || origExtWords[i] || "") });
       for (let i = 0; i < output.lines.length; i++) {
         const t = lineText(translated[i]);
-        if (t && t !== output.lines[i].words) output.lines[i].words = output.lines[i].words + "\n" + t;
+        if (t && t !== origExtWords[i]) output.lines[i].words = origExtWords[i] + "\n" + t;
+      }
+    } else if (translate) {
+      const existingExt = findExistingTranslation(output.lines, output.alternatives);
+      if (existingExt) {
+        const { covered, total } = coverageStats(output.lines, existingExt);
+        console.log(`Spotify lyrics: hit netease-tlyric (merged ${covered}/${total})`);
+        const origExtWords = output.lines.map(l => l.words);
+        for (const a of output.alternatives) {
+          if (languageKey(a.language) === "z1") a.language = altTag;
+        }
+        for (let i = 0; i < output.lines.length; i++) {
+          const t = lineText(existingExt[i]);
+          if (t && t !== origExtWords[i]) output.lines[i].words = origExtWords[i] + "\n" + t;
+        }
       }
     }
     if (format === "json") return response(utf8(JSON.stringify({ lyrics: {
