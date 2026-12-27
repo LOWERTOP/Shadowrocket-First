@@ -12,7 +12,7 @@ AND,((DOMAIN-SUFFIX,youtube.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
 AND,((DOMAIN,youtubei.googleapis.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
 
 [Script]
-YT-Sub-Google = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=20,argument="mode={{{模式}}}&lang={{{语言}}}",script-path=https://你的脚本托管地址/yt.js?v=4
+YT-Sub-Google = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=20,argument="mode={{{模式}}}&lang={{{语言}}}",script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/YT-Sub.js
 
 [MITM]
 hostname = %APPEND% www.youtube.com, m.youtube.com, youtubei.googleapis.com
