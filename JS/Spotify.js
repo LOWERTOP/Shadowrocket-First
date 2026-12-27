@@ -16998,7 +16998,18 @@ $done({ body });
   const KEY = "UKIX.Spotify.Lyrics.v3";
   const DAY = 86400000;
   const MAX_LINES = 500;
+  const COOLDOWN_MS = 15 * 60 * 1000;
+  const TRANSLATE_VENDORS = new Set(["baidu", "edge", "transmart", "google", "google-dict", "mymemory"]);
+  const ENGINE_LIMITS = {
+    baidu: { maxChars: 1800, maxItems: 60 },
+    edge: { maxChars: 2400, maxItems: 50 },
+    transmart: { maxChars: 1800, maxItems: 40 },
+    google: { maxChars: 1800, maxItems: 40 },
+    "google-dict": { maxChars: 1800, maxItems: 40 },
+    mymemory: { maxChars: 480, maxItems: 15 },
+  };
   const now = () => Date.now();
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const args = {};
   for (const part of String(typeof $argument === "string" ? $argument : "").split("&")) {
     const at = part.indexOf("=");
@@ -17170,7 +17181,13 @@ $done({ body });
   }
   function save(change) {
     try {
-      const value = cache(); change(value);
+      const value = cache();
+      value.cooldowns = value.cooldowns && typeof value.cooldowns === "object" ? value.cooldowns : {};
+      change(value);
+      const ts = now();
+      for (const k of Object.keys(value.cooldowns)) {
+        if (!(value.cooldowns[k] > ts)) delete value.cooldowns[k];
+      }
       const ids = Object.keys(value.tracks).sort((a, b) => (value.tracks[b].updated || 0) - (value.tracks[a].updated || 0));
       let size = 0;
       for (const [i, id] of ids.entries()) {
@@ -17180,6 +17197,18 @@ $done({ body });
       $persistentStore.write(JSON.stringify(value), KEY);
     } catch (_) { console.log("Spotify lyrics: cache write skipped"); }
   }
+  function isCooling(vendor) {
+    return (cache().cooldowns?.[vendor] || 0) > now();
+  }
+  function markCooldown(vendor, durationMs) {
+    if (!vendor) return;
+    const ms = Math.min(24 * 3600000, Math.max(1000, Number(durationMs) || COOLDOWN_MS));
+    save(value => {
+      value.cooldowns = value.cooldowns || {};
+      const next = now() + ms;
+      if (!value.cooldowns[vendor] || next > value.cooldowns[vendor]) value.cooldowns[vendor] = next;
+    });
+  }
   function storeTrack(id, update) {
     save(value => { value.tracks[id] = { ...(value.tracks[id] || {}), ...update, updated: now() }; });
   }
@@ -17187,41 +17216,60 @@ $done({ body });
     const key = Object.keys(headers || {}).find(k => k.toLowerCase() === name);
     return key ? headers[key] : "";
   }
-  function http(address, vendor) {
+  function handleHttpFailure(vendor, error, response, status) {
+    const isTrans = TRANSLATE_VENDORS.has(vendor);
+    if (status === 429 || status === 503) {
+      const retry = String(header(response?.headers, "retry-after"));
+      const parsedSec = /^\d+$/.test(retry) ? Number(retry) : Math.max(0, (Date.parse(retry) - now()) / 1000);
+      const retryMs = (Number.isFinite(parsedSec) && parsedSec > 0 ? parsedSec : 60) * 1000 + 500;
+      markCooldown(vendor, isTrans ? Math.max(COOLDOWN_MS, retryMs) : retryMs);
+    } else if (isTrans && (error || !response || status !== 200)) {
+      markCooldown(vendor, COOLDOWN_MS);
+    }
+  }
+  function http(address, vendor, bypassCooldown = false) {
     return new Promise((resolve, reject) => {
-      if (now() >= deadline || (cache().cooldowns?.[vendor] || 0) > now()) return reject(new Error("lookup deferred"));
+      if (now() >= deadline || (!bypassCooldown && isCooling(vendor))) return reject(new Error("lookup deferred"));
       const headers = { "User-Agent": "UKIX-Spotify-Lyrics/1.0 (https://github.com/Reukix/ukix)", Accept: "application/json,text/html" };
       if (vendor === "netease") headers.Referer = "https://music.163.com/";
       // Construct fresh headers: never forward Spotify tokens, cookies or device IDs.
       $httpClient.get({ url: address, headers, timeout: Math.max(1, Math.min(4, Math.floor((deadline - now()) / 1000))), "auto-cookie": false }, (error, response, body) => {
-        const status = Number(response?.status || response?.statusCode);
-        if (status === 429 || status === 503) {
-          const retry = String(header(response.headers, "retry-after"));
-          const seconds = /^\d+$/.test(retry) ? Number(retry) : Math.max(0, (Date.parse(retry) - now()) / 1000);
-          save(value => { value.cooldowns = value.cooldowns || {}; value.cooldowns[vendor] = now() + (Number.isFinite(seconds) ? Math.max(1, seconds) : 60) * 1000 + 500; });
+        const status = Number(response?.status || response?.statusCode) || 0;
+        if (error || !response || status !== 200) {
+          handleHttpFailure(vendor, error, response, status);
+          return reject(new Error("lookup unavailable"));
         }
-        if (error || !response || status !== 200) return reject(new Error("lookup unavailable"));
         try { resolve(typeof body === "string" ? body : text(bytes(body))); } catch (e) { reject(e); }
       });
     });
   }
-  const json = async (address, vendor) => JSON.parse(await http(address, vendor));
-  // POST helper (Baidu Translate uses POST with a form body).
-  function httpPost(address, body, vendor) {
+  const json = async (address, vendor, bypassCooldown = false) => {
+    const raw = await http(address, vendor, bypassCooldown);
+    try { return JSON.parse(raw); } catch (e) {
+      if (TRANSLATE_VENDORS.has(vendor)) markCooldown(vendor, COOLDOWN_MS);
+      throw e;
+    }
+  };
+  // POST helper for Baidu, Edge, Tencent TranSmart, Google GTX and Google Dict.
+  function httpPost(address, body, vendor, extraHeaders = {}, bypassCooldown = false) {
     return new Promise((resolve, reject) => {
-      if (now() >= deadline || (cache().cooldowns?.[vendor] || 0) > now()) return reject(new Error("lookup deferred"));
+      if (now() >= deadline || (!bypassCooldown && isCooling(vendor))) return reject(new Error("lookup deferred"));
+      const headers = {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "UKIX-Spotify-Lyrics/1.0 (https://github.com/Reukix/ukix)",
+        Accept: "application/json",
+        ...extraHeaders,
+      };
       $httpClient.post({
         url: address,
-        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "UKIX-Spotify-Lyrics/1.0 (https://github.com/Reukix/ukix)", Accept: "application/json" },
+        headers,
         body, timeout: Math.max(1, Math.min(4, Math.floor((deadline - now()) / 1000))), "auto-cookie": false
       }, (error, response, data) => {
-        const status = Number(response?.status || response?.statusCode);
-        if (status === 429 || status === 503) {
-          const retry = String(header(response.headers, "retry-after"));
-          const seconds = /^\d+$/.test(retry) ? Number(retry) : Math.max(0, (Date.parse(retry) - now()) / 1000);
-          save(value => { value.cooldowns = value.cooldowns || {}; value.cooldowns[vendor] = now() + (Number.isFinite(seconds) ? Math.max(1, seconds) : 60) * 1000 + 500; });
+        const status = Number(response?.status || response?.statusCode) || 0;
+        if (error || !response || status !== 200) {
+          handleHttpFailure(vendor, error, response, status);
+          return reject(new Error("lookup unavailable"));
         }
-        if (error || !response || status !== 200) return reject(new Error("lookup unavailable"));
         try { resolve(typeof data === "string" ? data : text(bytes(data))); } catch (e) { reject(e); }
       });
     });
@@ -17383,10 +17431,17 @@ $done({ body });
     const idx = [], chinese = [];
     arr.forEach((s, i) => { if (isChineseText(s)) { idx.push(i); chinese.push(s); } });
     if (!chinese.length) return arr;
-    const vendors = baiduOn ? ["baidu", "google", "mymemory"] : ["google", "mymemory"];
+    // Skip TranSmart for Traditional->Simplified conversion because TranSmart
+    // collapses all zh* variants to "zh" and would not convert script.
+    const allVendors = baiduOn
+      ? ["baidu", "edge", "google", "google-dict", "mymemory"]
+      : ["edge", "google", "google-dict", "mymemory"];
+    const activeVendors = allVendors.filter(v => !isCooling(v));
+    const bypassCooldown = activeVendors.length === 0;
+    const vendors = bypassCooldown ? allVendors : activeVendors;
     for (const vendor of vendors) {
       try {
-        const out = await translateChunk(chinese, vendor, "zh-TW");
+        const out = await translateWithEngine(vendor, chinese, "zh-TW", bypassCooldown);
         if (out && out.length === chinese.length) {
           const res = [...arr];
           idx.forEach((origIdx, j) => { res[origIdx] = out[j]; });
@@ -17477,83 +17532,257 @@ $done({ body });
     const base = c.split("-")[0];
     return map[base] || base;
   }
+  function edgeLang(code) {
+    const c = String(code || "zh-CN").toLowerCase().replace("_", "-");
+    if (c === "zh" || c === "zh-cn" || c === "zh-sg" || c === "zh-hans") return "zh-Hans";
+    if (c === "zh-tw" || c === "zh-hk" || c === "zh-mo" || c === "zh-hant") return "zh-Hant";
+    return code;
+  }
+  function transmartLang(code) {
+    const c = String(code || "").toLowerCase().replace("_", "-");
+    if (!c) return "";
+    if (c.startsWith("zh")) return "zh";
+    return c.split("-")[0];
+  }
+  function detectTransmartSrc(chunk) {
+    const s = chunk.join(" ");
+    const kana = (s.match(/[\u3040-\u30ff]/g) || []).length;
+    const hangul = (s.match(/[\uac00-\ud7a3]/g) || []).length;
+    const cyrillic = (s.match(/[\u0400-\u04ff]/g) || []).length;
+    const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+    if (kana > 0) return "ja";
+    if (hangul > 0) return "ko";
+    if (cyrillic > 0) return "ru";
+    if (cjk > 0) return "zh";
+    return "en";
+  }
+  function parseJsonSafe(raw, vendor) {
+    try { return JSON.parse(raw); } catch (_) {
+      markCooldown(vendor, COOLDOWN_MS);
+      return null;
+    }
+  }
+  function splitChunks(texts, maxChars, maxItems) {
+    const chunks = [];
+    let current = [], currentLen = 0;
+    for (const t of texts) {
+      if (t.length > maxChars) return null;
+      if (current.length > 0 && (currentLen + t.length + 1 > maxChars || current.length >= maxItems)) {
+        chunks.push(current); current = []; currentLen = 0;
+      }
+      current.push(t);
+      currentLen += t.length + 1;
+    }
+    if (current.length > 0) chunks.push(current);
+    return chunks;
+  }
   // Baidu Translate (通用翻译 API). sign = MD5(appid + q + salt + key).
-  // Returns one translated string per source line, or null on any failure.
-  async function baiduTranslate(chunk, sourceLang) {
+  // Retries once after 1.1s on 54003 (1 QPS limit) when time budget allows.
+  async function baiduTranslate(chunk, sourceLang, bypassCooldown = false, retried = false) {
     if (!baiduOn) return null;
     const text = chunk.join("\n");
-    const salt = String(Math.floor(Math.random() * 100000) + 10000);
+    const salt = String(now()) + String(Math.floor(Math.random() * 1000));
     const sign = md5Hex(utf8(baiduAppId + text + salt + baiduKey));
     const body = "q=" + encodeURIComponent(text)
       + "&from=" + (sourceLang ? "cht" : "auto") + "&to=" + encodeURIComponent(baiduLang(target))
       + "&appid=" + encodeURIComponent(baiduAppId)
       + "&salt=" + encodeURIComponent(salt)
       + "&sign=" + encodeURIComponent(sign);
-    const data = JSON.parse(await httpPost("https://fanyi-api.baidu.com/api/trans/vip/translate", body, "baidu"));
+    const rawResp = await httpPost(
+      "https://fanyi-api.baidu.com/api/trans/vip/translate",
+      body,
+      "baidu",
+      { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
+      bypassCooldown
+    );
+    const data = parseJsonSafe(rawResp, "baidu");
+    if (!data) return null;
     if (data.error_code) {
-      console.log("Spotify lyrics: Baidu translate error " + data.error_code + " " + (data.error_msg || ""));
-      // Auth / quota / frequency errors: stop hammering Baidu for an hour.
-      if (["52003", "54003", "54004", "58001", "58002"].includes(String(data.error_code))) {
-        save(value => { value.cooldowns = value.cooldowns || {}; value.cooldowns.baidu = now() + 3600000; });
+      const code = String(data.error_code);
+      console.log("Spotify lyrics: Baidu translate error " + code + " " + (data.error_msg || ""));
+      // Standard 1 QPS limit (54003): backoff retry once if enough budget remains.
+      if (code === "54003" && !retried && (deadline - now() > 2500)) {
+        await sleep(1100);
+        return baiduTranslate(chunk, sourceLang, bypassCooldown, true);
       }
+      if (code === "54003") markCooldown("baidu", COOLDOWN_MS);
+      else if (["52003", "54004", "58001", "58002"].includes(code)) markCooldown("baidu", 3600000);
+      else markCooldown("baidu", COOLDOWN_MS);
       return null;
     }
     const rows = data.trans_result;
-    if (!Array.isArray(rows) || !rows.length) return null;
-    return rows.map(r => String(r.dst || ""));
+    if (!Array.isArray(rows) || !rows.length) {
+      markCooldown("baidu", COOLDOWN_MS);
+      return null;
+    }
+    const lines = rows.map(r => String(r?.dst || ""));
+    if (lines.length !== chunk.length) return { __mismatch: true, lines };
+    return lines;
+  }
+  // Edge no-token JSON array interface (same endpoint as YouTube YT-Sub v7).
+  async function requestEdge(chunk, sourceLang, bypassCooldown = false) {
+    const from = sourceLang ? "zh-Hant" : "";
+    const to = encodeURIComponent(edgeLang(target));
+    const rawResp = await httpPost(
+      "https://edge.microsoft.com/translate/translatetext?from=" + from + "&to=" + to + "&isEnterpriseClient=false",
+      JSON.stringify(chunk),
+      "edge",
+      {
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+      },
+      bypassCooldown
+    );
+    const parsed = parseJsonSafe(rawResp, "edge");
+    if (!Array.isArray(parsed) || parsed.length !== chunk.length) {
+      if (parsed !== null) markCooldown("edge", COOLDOWN_MS);
+      return null;
+    }
+    return parsed.map(item => typeof item === "string" ? item : String(item?.translations?.[0]?.text || ""));
+  }
+  // Tencent TranSmart no-key JSON array interface (cross-language only; never zh-TW->zh-CN).
+  async function requestTransmart(chunk, sourceLang, bypassCooldown = false) {
+    const src = transmartLang(sourceLang) || detectTransmartSrc(chunk);
+    const dst = transmartLang(target) || "zh";
+    const rawResp = await httpPost(
+      "https://transmart.qq.com/api/imt",
+      JSON.stringify({
+        header: { fn: "auto_translation_batch", client_key: "browser-chrome-131.0.0-Windows-10" },
+        type: "plain",
+        model_category: "normal",
+        source: { lang: src, text_list: chunk },
+        target: { lang: dst },
+      }),
+      "transmart",
+      {
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Origin: "https://transmart.qq.com",
+        Referer: "https://transmart.qq.com/",
+      },
+      bypassCooldown
+    );
+    const parsed = parseJsonSafe(rawResp, "transmart");
+    const list = parsed?.auto_translation;
+    if (!Array.isArray(list) || list.length !== chunk.length) {
+      if (parsed !== null) markCooldown("transmart", COOLDOWN_MS);
+      return null;
+    }
+    return list.map(s => String(s || ""));
+  }
+  // Google GTX via POST (preserves gtxLines() trailing-newline fix).
+  async function requestGoogleGtx(chunk, sourceLang, bypassCooldown = false) {
+    const sl = sourceLang ? "zh-TW" : "auto";
+    const rawResp = await httpPost(
+      "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl + "&tl=" + encodeURIComponent(target) + "&dt=t",
+      "q=" + encodeURIComponent(chunk.join("\n")),
+      "google",
+      {
+        "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+      },
+      bypassCooldown
+    );
+    const data = parseJsonSafe(rawResp, "google");
+    if (!data) return null;
+    const lines = gtxLines(data);
+    if (!lines) { markCooldown("google", COOLDOWN_MS); return null; }
+    if (lines.length !== chunk.length) return { __mismatch: true, lines };
+    return lines;
+  }
+  // Google Dict via POST with lineMismatch guard.
+  async function requestGoogleDict(chunk, sourceLang, bypassCooldown = false) {
+    const sl = sourceLang ? "zh-TW" : "auto";
+    const rawResp = await httpPost(
+      "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=" + sl + "&tl=" + encodeURIComponent(target),
+      "q=" + encodeURIComponent(chunk.join("\n")),
+      "google-dict",
+      {
+        "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+      },
+      bypassCooldown
+    );
+    const parsed = parseJsonSafe(rawResp, "google-dict");
+    if (!Array.isArray(parsed)) {
+      if (parsed !== null) markCooldown("google-dict", COOLDOWN_MS);
+      return null;
+    }
+    const full = parsed.map(item => Array.isArray(item) ? String(item[0] || "") : String(item || "")).join("").replace(/\r/g, "");
+    if (!full) { markCooldown("google-dict", COOLDOWN_MS); return null; }
+    const lines = full.split("\n");
+    if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+    if (lines.length !== chunk.length) return { __mismatch: true, lines };
+    return lines;
   }
   // Raw translation for one chunk (no line-count fix-up). Returns null when
-  // the vendor fails or returns a result in the wrong language.
-  async function translateRaw(chunk, vendor, sourceLang) {
+  // the vendor fails, or { __mismatch: true, lines } on line-count mismatch.
+  async function translateRaw(chunk, vendor, sourceLang, bypassCooldown = false) {
+    if (vendor === "baidu") return await baiduTranslate(chunk, sourceLang, bypassCooldown);
+    if (vendor === "edge") return await requestEdge(chunk, sourceLang, bypassCooldown);
+    if (vendor === "transmart") return await requestTransmart(chunk, sourceLang, bypassCooldown);
+    if (vendor === "google") return await requestGoogleGtx(chunk, sourceLang, bypassCooldown);
+    if (vendor === "google-dict") return await requestGoogleDict(chunk, sourceLang, bypassCooldown);
+    // MyMemory final fallback (GET, small chunks enforced by ENGINE_LIMITS.mymemory).
     const text = chunk.join("\n");
-    let raw = null;
-    if (vendor === "baidu") raw = await baiduTranslate(chunk, sourceLang);
-    else if (vendor === "google") {
-      const sl = sourceLang ? "zh-TW" : "auto";
-      const data = await json("https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl + "&tl=" + encodeURIComponent(target) + "&dt=t&q=" + encodeURIComponent(text), "google");
-      raw = gtxLines(data);
-    } else {
-      // MyMemory fallback (anonymous quota is small; only used when Google fails).
-      const pair = (sourceLang ? "zh-TW|" : "auto|") + encodeURIComponent(target);
-      const data = await json("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + pair, "mymemory");
-      if (Number(data?.responseStatus) !== 200) return null;
-      const translated = String(data?.responseData?.translatedText || "");
-      if (!translated || /MYMEMORY WARNING/i.test(translated)) return null;
-      raw = translated.replace(/\r/g, "").split("\n");
+    const pair = (sourceLang ? "zh-TW|" : "auto|") + encodeURIComponent(target);
+    const data = await json("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + pair, "mymemory", bypassCooldown);
+    if (Number(data?.responseStatus) !== 200) {
+      markCooldown("mymemory", COOLDOWN_MS);
+      return null;
     }
-    if (!raw) return null;
-    return raw;
+    const translated = String(data?.responseData?.translatedText || "");
+    if (!translated || /MYMEMORY WARNING/i.test(translated)) {
+      markCooldown("mymemory", COOLDOWN_MS);
+      return null;
+    }
+    const lines = translated.replace(/\r/g, "").split("\n");
+    if (lines.length !== chunk.length) return { __mismatch: true, lines };
+    return lines;
   }
-  // Translate one chunk. For multilingual songs (e.g. Korean + English) the
-  // bulk translation can merge or drop lines, which used to leave blank
-  // paragraphs (alignLines padded with ""). When the line count mismatches,
-  // retry the chunk line-by-line so every paragraph gets a translation; a
-  // line that still fails keeps its original text instead of going blank.
-  async function translateChunk(chunk, vendor, sourceLang) {
-    const raw = await translateRaw(chunk, vendor, sourceLang);
+  // Translate one chunk. When a non-array engine merges or drops lines,
+  // retry the chunk line-by-line so every line stays aligned; if deadline
+  // runs out mid-retry, fall back to alignLines() best-effort alignment.
+  async function translateChunk(chunk, vendor, sourceLang, bypassCooldown = false) {
+    const raw = await translateRaw(chunk, vendor, sourceLang, bypassCooldown);
     if (!raw) return null;
-    // Validate the whole chunk in the target language. (Checked here on the
-    // aggregate, not per single line: a short line can legitimately carry
-    // mostly Latin words, e.g. names, and would be wrongly rejected.)
-    if (raw.length === chunk.length) {
+    if (!raw.__mismatch && raw.length === chunk.length) {
       if (!matchesTarget(raw.join("\n"))) return null;
       return raw;
     }
+    const mismatchLines = raw.__mismatch ? raw.lines : raw;
     const out = [];
     for (const line of chunk) {
       if (!line.trim()) { out.push(""); continue; }
       if (now() >= deadline) break;
       let one = null;
-      try { one = await translateRaw([line], vendor, sourceLang); } catch (_) { one = null; }
+      try {
+        const res = await translateRaw([line], vendor, sourceLang, bypassCooldown);
+        one = res && res.__mismatch ? res.lines : res;
+      } catch (_) { one = null; }
       out.push(one && one.length ? one[0] : line);
     }
     if (out.length !== chunk.length) {
-      const aligned = alignLines(raw, chunk.length);
-      if (!matchesTarget(aligned.join("\n"))) return null;
+      const aligned = alignLines(mismatchLines, chunk.length);
+      if (!aligned || !matchesTarget(aligned.join("\n"))) return null;
       return aligned;
     }
     if (!matchesTarget(out.join("\n"))) return null;
     return out;
+  }
+  // Translate all lines with a single engine using that engine's own chunk limits.
+  async function translateWithEngine(vendor, texts, sourceLang, bypassCooldown = false) {
+    const limits = ENGINE_LIMITS[vendor] || { maxChars: 900, maxItems: 30 };
+    const chunks = splitChunks(texts, limits.maxChars, limits.maxItems);
+    if (!chunks || chunks.length > 16) return null;
+    const output = [];
+    for (const chunk of chunks) {
+      if (now() >= deadline) return null;
+      const translated = await translateChunk(chunk, vendor, sourceLang, bypassCooldown);
+      if (!translated) return null;
+      output.push(...translated);
+    }
+    return output;
   }
   // [T2] Human translation from Netease (Chinese target only), aligned to our
   // lines by timestamp. Used when the lyrics did not already come from
@@ -17588,30 +17817,7 @@ $done({ body });
       // fresh translation is attempted instead of showing the wrong language.
       if (matchesTarget(saved.lines.join("\n"))) return saved.lines;
     }
-    const groups = []; let group = [], length = 0;
-    for (const line of lines) {
-      if (line.words.length > 900) return null;
-      if (length + line.words.length > 900 && group.length) { groups.push(group); group = []; length = 0; }
-      group.push(line.words); length += line.words.length + 1;
-    }
-    if (group.length) groups.push(group);
-    if (groups.length > 8) return null;
-    // Translate every chunk with one provider list. Returns null if any chunk
-    // fails, so a song is never translated by a mix of providers.
-    async function translateAll(vendors) {
-      const output = [];
-      for (const chunk of groups) {
-        let translated = null;
-        for (const vendor of vendors) {
-          try { translated = await translateChunk(chunk, vendor); } catch (_) { translated = null; }
-          if (translated) break;
-          if (now() >= deadline) break;
-        }
-        if (!translated) return null;
-        output.push(...translated);
-      }
-      return output;
-    }
+    const sourceTexts = lines.map(line => line.words);
     async function keep(output) {
       if (!output) return null;
       // Translation services already output Simplified for a zh-CN target;
@@ -17631,13 +17837,22 @@ $done({ body });
         }
       } catch (_) { /* fall through to machine translation */ }
     }
-    // 2) Baidu (user-supplied API credentials).
-    if (baiduOn) {
-      const kept = await keep(await translateAll(["baidu"]));
-      if (kept) return kept;
+    // 2-7) Machine fallback chain (single engine per song, engine-specific chunk sizes):
+    //      Baidu API -> Edge -> Tencent TranSmart -> Google GTX -> Google Dict -> MyMemory
+    const allVendors = [];
+    if (baiduOn) allVendors.push("baidu");
+    allVendors.push("edge", "transmart", "google", "google-dict", "mymemory");
+    const activeVendors = allVendors.filter(v => !isCooling(v));
+    const bypassCooldown = activeVendors.length === 0;
+    const candidates = bypassCooldown ? allVendors : activeVendors;
+    for (const vendor of candidates) {
+      if (now() >= deadline) break;
+      try {
+        const kept = await keep(await translateWithEngine(vendor, sourceTexts, undefined, bypassCooldown));
+        if (kept) return kept;
+      } catch (_) { /* try next engine */ }
     }
-    // 3) Google, then MyMemory.
-    return await keep(await translateAll(["google", "mymemory"]));
+    return null;
   }
   function nativeTrack(track, expectedId) {
     const list = fields(track), gid = one(list, 1)?.payload;
