@@ -2,7 +2,7 @@
 #!icon=https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/YouTube_01.png
 #!desc=拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退（百度 API -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict），支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。
 #!category=媒体增强
-#!arguments=模式:trans,语言:zh-Hans,百度翻译:,调试:false
+#!arguments=模式:top,语言:zh-Hans,百度翻译:,调试:false
 #!arguments-desc=模式：trans（仅译文）、top（译文在上）、bottom（原文在上，兼容 bilingual）\n语言：目标语言代码（zh-Hans=简中，zh-Hant=繁中，en=英文，ja=日文，ko=韩文）\n百度翻译：支持填写百度翻译API，默认为空，填写格式为【APPID:密钥】\n调试：true 开启详细日志，false 仅输出关键信息与报错
 #!author=LOWERTOP
 #!homepage=https://github.com/LOWERTOP/Shadowrocket-First
