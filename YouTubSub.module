@@ -8,7 +8,7 @@ AND,((DOMAIN,youtubei.googleapis.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-
 
 [Script]
 # 覆盖 App 与网页端所有 timedtext 域名，跳过已带 tlang 的请求
-YT-Sub-MS = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=20,script-path=https://你的托管地址/yt_sub_ms_v2.js
+YT-Sub-MS = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=20,script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/YT-Sub.js
 
 [MITM]
 hostname = %APPEND% www.youtube.com, m.youtube.com, youtubei.googleapis.com
