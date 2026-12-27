@@ -1,11 +1,16 @@
 /**
- * Shadowrocket YouTube timedtext Google 双语翻译 v3
- * 兼容：srv3 / xml & json3，免 Token 直连 Google 翻译接口
+ * Shadowrocket YouTube timedtext Google 字幕翻译 v4
+ * 支持参数：
+ *   mode: bilingual (双语，默认) | trans (仅译文)
+ *   lang: 目标语言代码，默认 zh-Hans
  */
 
-const TARGET_LANG = "zh-Hans";
-const CHUNK_SIZE = 30;       // 每片合并条数（控制在 1500 字符内防截断）
-const MAX_CONCURRENCY = 3;   // 最大并发分片数
+const CHUNK_SIZE = 30;
+const MAX_CONCURRENCY = 3;
+
+const ARGS = parseArguments(typeof $argument !== "undefined" ? $argument : "");
+const IS_TRANS_ONLY = ARGS.mode.toLowerCase() === "trans";
+const TARGET_LANG = ARGS.lang;
 
 !(async () => {
   const url = $request?.url || "";
@@ -13,14 +18,14 @@ const MAX_CONCURRENCY = 3;   // 最大并发分片数
   if (!rawBody) return $done({});
 
   const trimmed = rawBody.trim();
-  console.log(`[YT-Sub] 命中请求: ${url.slice(0, 80)}... | 长度: ${rawBody.length}`);
+  console.log(
+    `[YT-Sub] 模式: ${IS_TRANS_ONLY ? "仅译文" : "双语"} | 目标语言: ${TARGET_LANG} | 长度: ${rawBody.length}`
+  );
 
   let newBody = null;
   if (trimmed.startsWith("{")) {
-    console.log("[YT-Sub] 识别格式: json3");
     newBody = await handleJson3(rawBody);
   } else if (trimmed.startsWith("<")) {
-    console.log("[YT-Sub] 识别格式: srv3 / xml");
     newBody = await handleXml(rawBody);
   } else {
     console.log("[YT-Sub] 未知格式，透传放行");
@@ -31,6 +36,24 @@ const MAX_CONCURRENCY = 3;   // 最大并发分片数
   console.log(`[YT-Sub] 运行异常: ${err}`);
   $done({});
 });
+
+// ================= 0. 解析模块参数 =================
+
+function parseArguments(argStr) {
+  const params = { mode: "bilingual", lang: "zh-Hans" };
+  if (!argStr || typeof argStr !== "string") return params;
+
+  argStr.split("&").forEach((pair) => {
+    const [rawKey, ...rest] = pair.split("=");
+    const key = (rawKey || "").trim();
+    const val = decodeURIComponent(rest.join("=") || "").trim();
+    // 防止占位符未被小火箭替换时覆盖默认值
+    if (key && val && !val.includes("{{{")) {
+      params[key] = val;
+    }
+  });
+  return params;
+}
 
 // ================= 1. 处理 srv3 / xml 格式 =================
 
@@ -68,12 +91,14 @@ async function handleXml(xml) {
     const trans = translated[i];
     if (!trans) continue;
 
-    const bilingual = `${encodeXml(item.text)}\n${encodeXml(trans)}`;
-    const replacement = `<${item.tag}${item.attrs}>${bilingual}</${item.tag}>`;
+    const textOut = IS_TRANS_ONLY
+      ? encodeXml(trans)
+      : `${encodeXml(item.text)}\n${encodeXml(trans)}`;
+    const replacement = `<${item.tag}${item.attrs}>${textOut}</${item.tag}>`;
     result = result.slice(0, item.start) + replacement + result.slice(item.end);
   }
 
-  console.log("[YT-Sub] XML 双语回填完成");
+  console.log("[YT-Sub] XML 字幕回填完成");
   return result;
 }
 
@@ -103,11 +128,14 @@ async function handleJson3(rawBody) {
 
   targets.forEach((target, i) => {
     if (translated[i]) {
-      data.events[target.idx].segs = [{ utf8: `${target.text}\n${translated[i]}` }];
+      const textOut = IS_TRANS_ONLY
+        ? translated[i]
+        : `${target.text}\n${translated[i]}`;
+      data.events[target.idx].segs = [{ utf8: textOut }];
     }
   });
 
-  console.log("[YT-Sub] JSON3 双语回填完成");
+  console.log("[YT-Sub] JSON3 字幕回填完成");
   return JSON.stringify(data);
 }
 
@@ -142,11 +170,12 @@ async function translateAll(texts) {
 
 function translateBatchGoogle(texts) {
   return new Promise((resolve) => {
-    // 用换行符拼接批量提交，Google 翻译会严格保留换行结构
     const joined = texts.join("\n");
     $httpClient.post(
       {
-        url: `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${TARGET_LANG}&dt=t`,
+        url: `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+          TARGET_LANG
+        )}&dt=t`,
         headers: {
           "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
           "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
