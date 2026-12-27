@@ -1,14 +1,18 @@
-#!name=🆈🅾🆄🆃🆄🅱🅴 双语字幕
-#!desc=拦截 YouTube 原文字幕，调用谷歌翻译回填双语
+#!name=🆈🅾🆄🆃🆄🅱🅴 YouTube 字幕翻译
+#!icon=https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/YouTube_01.png
+#!desc=拦截 YouTube 原文字幕并调用 Google 翻译，支持在参数编辑内自定义双语/仅译文模式及目标语言。
+#!category=媒体增强
+#!arguments=模式:trans,语言:zh-Hans
+#!arguments-desc=模式：显示模式（bilingual=双语，trans=仅译文）\n语言：目标语言代码（zh-Hans=简中，zh-Hant=繁中，en=英文，ja=日文）
+#!author=LOWERTOP
+#!homepage=https://github.com/LOWERTOP/Shadowrocket-First
 
 [Rule]
-# 彻底屏蔽 YouTube 及 API 的 QUIC (UDP 443)，强制回退 TCP 走 MITM
 AND,((DOMAIN-SUFFIX,youtube.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
 AND,((DOMAIN,youtubei.googleapis.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
 
 [Script]
-# 覆盖 App 与网页端所有 timedtext 域名，跳过已带 tlang 的请求
-YT-Sub-MS = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=20,script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/YT-Sub.js
+YT-Sub-Google = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=20,argument="mode={{{模式}}}&lang={{{语言}}}",script-path=https://你的脚本托管地址/yt.js?v=4
 
 [MITM]
 hostname = %APPEND% www.youtube.com, m.youtube.com, youtubei.googleapis.com
