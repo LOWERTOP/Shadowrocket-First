@@ -1,16 +1,29 @@
 /**
- * Shadowrocket YouTube timedtext 字幕翻译 v6
- * 升级点：内置三级自动回退（Google GTX -> Google Dict -> MyMemory）+ 短缓存去重
+ * Shadowrocket YouTube timedtext 字幕翻译 v7
+ * 五级自动回退：百度官方 API（选填） -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict
+ * 特性：同语言自动跳过 / 15 分钟引擎冷却 / 最近 3 视频本地缓存 / 18 秒超时保底 / Google 错行拦截
  */
 
-const MAX_CHUNK_CHARS = 2000;
-const MYMEMORY_CHUNK_CHARS = 450; // MyMemory 单次请求长度限制更严
-const CACHE_KEY = "yt_sub_cache_v6";
+const CACHE_KEY = "yt_sub_cache_v7";
+const COOLDOWN_KEY = "yt_sub_cooldown_v7";
 const CACHE_MAX_ITEMS = 3;
+const COOLDOWN_MS = 15 * 60 * 1000;
+const TIME_BUDGET_MS = 18000;
+const START_TIME = Date.now();
 
 const ARGS = parseArguments(typeof $argument !== "undefined" ? $argument : "");
-const IS_TRANS_ONLY = ARGS.mode.toLowerCase() === "trans";
+const MODE = normalizeMode(ARGS.mode);
 const TARGET_LANG = ARGS.lang || "zh-Hans";
+const DEBUG = String(ARGS.debug || "").toLowerCase() === "true";
+const BAIDU_CRED = parseBaiduCred(ARGS.baidu);
+
+function logInfo(msg) {
+  console.log(`[YT-Sub] ${msg}`);
+}
+
+function logDebug(msg) {
+  if (DEBUG) console.log(`[YT-Sub] ${msg}`);
+}
 
 !(async () => {
   const url = $request?.url || "";
@@ -18,19 +31,22 @@ const TARGET_LANG = ARGS.lang || "zh-Hans";
   if (!rawBody) return $done({});
 
   const srcLang = extractSrcLang(url);
+  if (isSameLanguage(srcLang, TARGET_LANG)) {
+    logDebug(`源语言(${srcLang})与目标语言(${TARGET_LANG})一致，直接放行`);
+    return $done({});
+  }
+
   const cacheId = buildCacheId(url, srcLang);
   if (cacheId) {
     const cachedBody = readCache(cacheId);
     if (cachedBody) {
-      console.log(`[YT-Sub] 命中本地缓存 | id=${cacheId}`);
+      logInfo(`命中本地缓存 | id=${cacheId}`);
       return $done({ body: cachedBody });
     }
   }
 
   const trimmed = rawBody.trim();
-  console.log(
-    `[YT-Sub] 模式:${IS_TRANS_ONLY ? "仅译文" : "双语"} | ${srcLang}->${TARGET_LANG} | 长度:${rawBody.length}`
-  );
+  logDebug(`模式:${MODE} | ${srcLang}->${TARGET_LANG} | 长度:${rawBody.length}`);
 
   let newBody = null;
   if (trimmed.startsWith("{")) {
@@ -38,7 +54,7 @@ const TARGET_LANG = ARGS.lang || "zh-Hans";
   } else if (trimmed.startsWith("<")) {
     newBody = await handleXml(rawBody, srcLang);
   } else {
-    console.log("[YT-Sub] 未知格式，透传放行");
+    logDebug("未知字幕格式，透传放行");
   }
 
   if (newBody) {
@@ -47,20 +63,25 @@ const TARGET_LANG = ARGS.lang || "zh-Hans";
   }
   return $done({});
 })().catch((err) => {
-  console.log(`[YT-Sub] 运行异常: ${err}`);
+  logInfo(`运行异常: ${err}`);
   $done({});
 });
 
 // ================= 0. 参数、语言与缓存 =================
 
 function parseArguments(argStr) {
-  const params = { mode: "bilingual", lang: "zh-Hans" };
+  const params = { mode: "trans", lang: "zh-Hans", baidu: "", debug: "false" };
   if (!argStr || typeof argStr !== "string") return params;
 
-  argStr.split("&").forEach((pair) => {
-    const [rawKey, ...rest] = pair.split("=");
-    const key = (rawKey || "").trim();
-    const val = decodeURIComponent(rest.join("=") || "").trim();
+  const cleaned = argStr.trim().replace(/^["']|["']$/g, "");
+  cleaned.split("&").forEach((pair) => {
+    const eqIdx = pair.indexOf("=");
+    if (eqIdx === -1) return;
+    const key = pair.slice(0, eqIdx).trim();
+    let val = pair.slice(eqIdx + 1).trim();
+    try {
+      val = decodeURIComponent(val).trim();
+    } catch (_) {}
     if (key && val && !val.includes("{{{")) {
       params[key] = val;
     }
@@ -68,16 +89,49 @@ function parseArguments(argStr) {
   return params;
 }
 
+function normalizeMode(mode) {
+  const m = String(mode || "trans").toLowerCase();
+  if (m === "top") return "top";
+  if (m === "bottom" || m === "bilingual") return "bottom";
+  return "trans";
+}
+
+function parseBaiduCred(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  const idx = raw.indexOf(":");
+  if (idx <= 0) return null;
+  const appid = raw.slice(0, idx).trim();
+  const secret = raw.slice(idx + 1).trim();
+  return appid && secret ? { appid, secret } : null;
+}
+
 function extractSrcLang(url) {
   const m = url.match(/[?&]lang=([^&]+)/);
-  return m ? decodeURIComponent(m[1]) : "en";
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+function normalizeBaseLang(lang) {
+  if (!lang) return "";
+  const lower = lang.toLowerCase().replace("_", "-");
+  if (lower === "zh" || lower === "zh-cn" || lower === "zh-sg" || lower === "zh-hans") {
+    return "zh-hans";
+  }
+  if (lower === "zh-tw" || lower === "zh-hk" || lower === "zh-mo" || lower === "zh-hant") {
+    return "zh-hant";
+  }
+  return lower.split("-")[0];
+}
+
+function isSameLanguage(srcLang, targetLang) {
+  if (!srcLang || !targetLang) return false;
+  return normalizeBaseLang(srcLang) === normalizeBaseLang(targetLang);
 }
 
 function buildCacheId(url, srcLang) {
   const v = (url.match(/[?&]v=([^&]+)/) || [])[1];
   if (!v) return "";
   const fmt = (url.match(/[?&]fmt=([^&]+)/) || [])[1] || "xml";
-  return `${v}_${srcLang}_${TARGET_LANG}_${IS_TRANS_ONLY ? "t" : "b"}_${fmt}`;
+  return `${v}_${srcLang || "auto"}_${TARGET_LANG}_${MODE}_${fmt}`;
 }
 
 function readCache(id) {
@@ -91,7 +145,7 @@ function readCache(id) {
 }
 
 function writeCache(id, body) {
-  if (body.length > 300000) return;
+  if (!body || body.length > 300000) return;
   try {
     let list = JSON.parse($persistentStore.read(CACHE_KEY) || "[]");
     list = list.filter((item) => item.id !== id);
@@ -99,6 +153,38 @@ function writeCache(id, body) {
     if (list.length > CACHE_MAX_ITEMS) list = list.slice(0, CACHE_MAX_ITEMS);
     $persistentStore.write(JSON.stringify(list), CACHE_KEY);
   } catch (_) {}
+}
+
+function readCooldownMap() {
+  try {
+    const map = JSON.parse($persistentStore.read(COOLDOWN_KEY) || "{}");
+    const now = Date.now();
+    let changed = false;
+    Object.keys(map).forEach((k) => {
+      if (map[k] <= now) {
+        delete map[k];
+        changed = true;
+      }
+    });
+    if (changed) $persistentStore.write(JSON.stringify(map), COOLDOWN_KEY);
+    return map;
+  } catch (_) {
+    return {};
+  }
+}
+
+function markCooldown(engineName) {
+  try {
+    const map = readCooldownMap();
+    map[engineName] = Date.now() + COOLDOWN_MS;
+    $persistentStore.write(JSON.stringify(map), COOLDOWN_KEY);
+  } catch (_) {}
+}
+
+function formatLine(orig, trans) {
+  if (MODE === "trans") return trans;
+  if (MODE === "top") return `${trans}\n${orig}`;
+  return `${orig}\n${trans}`;
 }
 
 // ================= 1. 处理 srv3 / xml =================
@@ -115,11 +201,17 @@ async function handleXml(xml, srcLang) {
       .trim();
 
     if (cleanText) {
-      matches.push({ start: m.index, end: m.index + fullMatch.length, tag, attrs, text: cleanText });
+      matches.push({
+        start: m.index,
+        end: m.index + fullMatch.length,
+        tag,
+        attrs,
+        text: cleanText,
+      });
     }
   }
 
-  console.log(`[YT-Sub] XML 提取条数: ${matches.length}`);
+  logDebug(`XML 提取条数: ${matches.length}`);
   if (matches.length === 0) return null;
 
   const translated = await translateAllWithFallback(
@@ -136,9 +228,13 @@ async function handleXml(xml, srcLang) {
     if (!trans) continue;
 
     successCount++;
-    const textOut = IS_TRANS_ONLY
-      ? encodeXml(trans)
-      : `${encodeXml(item.text)}\n${encodeXml(trans)}`;
+    const textOut =
+      MODE === "trans"
+        ? encodeXml(trans)
+        : MODE === "top"
+        ? `${encodeXml(trans)}\n${encodeXml(item.text)}`
+        : `${encodeXml(item.text)}\n${encodeXml(trans)}`;
+
     result =
       result.slice(0, item.start) +
       `<${item.tag}${item.attrs}>${textOut}</${item.tag}>` +
@@ -146,10 +242,10 @@ async function handleXml(xml, srcLang) {
   }
 
   if (successCount === 0) {
-    console.log("[YT-Sub] 所有引擎均无有效译文，透传原字幕");
+    logInfo("无有效译文，透传原字幕");
     return null;
   }
-  console.log(`[YT-Sub] XML 回填完成: ${successCount}/${matches.length}`);
+  logInfo(`XML 回填完成: ${successCount}/${matches.length} (${Date.now() - START_TIME}ms)`);
   return result;
 }
 
@@ -167,11 +263,15 @@ async function handleJson3(rawBody, srcLang) {
   const targets = [];
   data.events.forEach((ev, idx) => {
     if (!Array.isArray(ev.segs)) return;
-    const text = ev.segs.map((s) => s.utf8 || "").join("").replace(/\s+/g, " ").trim();
+    const text = ev.segs
+      .map((s) => s.utf8 || "")
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim();
     if (text) targets.push({ idx, text });
   });
 
-  console.log(`[YT-Sub] JSON3 提取条数: ${targets.length}`);
+  logDebug(`JSON3 提取条数: ${targets.length}`);
   if (targets.length === 0) return null;
 
   const translated = await translateAllWithFallback(
@@ -185,62 +285,101 @@ async function handleJson3(rawBody, srcLang) {
     const trans = (translated[i] || "").trim();
     if (!trans) return;
     successCount++;
-    data.events[target.idx].segs = [
-      { utf8: IS_TRANS_ONLY ? trans : `${target.text}\n${trans}` },
-    ];
+    data.events[target.idx].segs = [{ utf8: formatLine(target.text, trans) }];
   });
 
   if (successCount === 0) {
-    console.log("[YT-Sub] 所有引擎均无有效译文，透传原字幕");
+    logInfo("无有效译文，透传原字幕");
     return null;
   }
-  console.log(`[YT-Sub] JSON3 回填完成: ${successCount}/${targets.length}`);
+  logInfo(`JSON3 回填完成: ${successCount}/${targets.length} (${Date.now() - START_TIME}ms)`);
   return JSON.stringify(data);
 }
 
-// ================= 3. 多引擎自动回退调度 =================
+// ================= 3. 五级引擎调度与超时守卫 =================
 
 async function translateAllWithFallback(texts, srcLang) {
-  const engines = [
-    { name: "google-gtx", maxChars: MAX_CHUNK_CHARS, fn: requestGoogleGtx },
-    { name: "google-dict", maxChars: MAX_CHUNK_CHARS, fn: requestGoogleDict },
-    { name: "mymemory", maxChars: MYMEMORY_CHUNK_CHARS, fn: requestMyMemory },
-  ];
+  const allEngines = [];
+  if (BAIDU_CRED) {
+    allEngines.push({ name: "baidu", maxChars: 1800, maxItems: 60, fn: requestBaidu });
+  }
+  allEngines.push(
+    { name: "edge", maxChars: 2400, maxItems: 50, fn: requestEdge },
+    { name: "transmart", maxChars: 1800, maxItems: 40, fn: requestTransmart },
+    { name: "google-gtx", maxChars: 1800, maxItems: 40, fn: requestGoogleGtx },
+    { name: "google-dict", maxChars: 1800, maxItems: 40, fn: requestGoogleDict }
+  );
 
-  for (const engine of engines) {
-    const chunks = splitByChars(texts, engine.maxChars);
-    const flat = [];
-    let failed = false;
+  const cooldownMap = readCooldownMap();
+  const activeEngines = allEngines.filter((e) => !cooldownMap[e.name]);
+  const candidates = activeEngines.length > 0 ? activeEngines : allEngines;
 
-    for (let i = 0; i < chunks.length; i++) {
-      const res = await engine.fn(chunks[i], srcLang);
-      if (!res.ok) {
-        console.log(
-          `[YT-Sub] 引擎 ${engine.name} 失败 (${res.status})，切换下一备用引擎`
-        );
-        failed = true;
-        break;
-      }
-      for (let j = 0; j < chunks[i].length; j++) {
-        flat.push(res.lines[j] || "");
-      }
+  if (activeEngines.length < allEngines.length) {
+    logDebug(`冷却跳过: ${allEngines.filter((e) => cooldownMap[e.name]).map((e) => e.name).join(",")}`);
+  }
+
+  for (const engine of candidates) {
+    if (Date.now() - START_TIME >= TIME_BUDGET_MS) {
+      logInfo("已达安全耗时上限，停止切换引擎");
+      break;
     }
 
-    if (!failed && flat.some((line) => line.trim())) {
-      console.log(`[YT-Sub] 使用引擎 ${engine.name} 翻译成功`);
+    const chunks = splitChunks(texts, engine.maxChars, engine.maxItems);
+    const flat = new Array(texts.length).fill("");
+    let offset = 0;
+    let engineDead = false;
+    let anySuccess = false;
+
+    for (let i = 0; i < chunks.length; i++) {
+      if (Date.now() - START_TIME >= TIME_BUDGET_MS) {
+        logInfo(`耗时接近上限，保底返回已翻译的 ${offset}/${texts.length} 条`);
+        break;
+      }
+
+      const chunk = chunks[i];
+      const res = await engine.fn(chunk, srcLang);
+
+      if (!res.ok) {
+        if (res.lineMismatch) {
+          logDebug(`引擎 ${engine.name} 第 ${i + 1} 片行数不匹配，跳过该片防错位`);
+          offset += chunk.length;
+          continue;
+        }
+        logInfo(`引擎 ${engine.name} 失败 (${res.status})，记入 15 分钟冷却并切换下一引擎`);
+        markCooldown(engine.name);
+        engineDead = true;
+        break;
+      }
+
+      for (let j = 0; j < chunk.length; j++) {
+        const line = (res.lines[j] || "").trim();
+        if (line) {
+          flat[offset + j] = line;
+          anySuccess = true;
+        }
+      }
+      offset += chunk.length;
+    }
+
+    if (anySuccess && (!engineDead || offset > 0)) {
+      logInfo(`引擎 ${engine.name} 翻译完成`);
       return flat;
     }
   }
 
+  logInfo("所有可用引擎均失败，透传原字幕");
   return null;
 }
 
-function splitByChars(texts, maxChars) {
+function splitChunks(texts, maxChars, maxItems) {
   const chunks = [];
   let current = [];
   let currentLen = 0;
   for (const t of texts) {
-    if (current.length > 0 && currentLen + t.length + 1 > maxChars) {
+    if (
+      current.length > 0 &&
+      (currentLen + t.length + 1 > maxChars || current.length >= maxItems)
+    ) {
       chunks.push(current);
       current = [];
       currentLen = 0;
@@ -252,7 +391,185 @@ function splitByChars(texts, maxChars) {
   return chunks;
 }
 
-// 引擎 1：Google GTX
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// ================= 4. 各翻译引擎实现 =================
+
+// 引擎 1：百度翻译官方 API（需填 APPID:密钥）
+async function requestBaidu(texts, _srcLang, retried = false) {
+  const q = texts.join("\n");
+  const salt = String(Date.now()) + String(Math.floor(Math.random() * 1000));
+  const sign = md5(BAIDU_CRED.appid + q + salt + BAIDU_CRED.secret);
+  const to = normalizeBaiduLang(TARGET_LANG);
+
+  const res = await new Promise((resolve) => {
+    const body =
+      `q=${encodeURIComponent(q)}&from=auto&to=${encodeURIComponent(to)}` +
+      `&appid=${encodeURIComponent(BAIDU_CRED.appid)}&salt=${salt}&sign=${sign}`;
+    $httpClient.post(
+      {
+        url: "https://fanyi-api.baidu.com/api/trans/vip/translate",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
+        body,
+      },
+      (err, resp, data) => {
+        const status = resp?.status || 0;
+        if (err || status !== 200 || !data) {
+          return resolve({ ok: false, status: err || status, lines: [] });
+        }
+        try {
+          const parsed = JSON.parse(data);
+          if (parsed.error_code) {
+            return resolve({
+              ok: false,
+              status: `baidu_${parsed.error_code}`,
+              errorCode: String(parsed.error_code),
+              lines: [],
+            });
+          }
+          const lines = (parsed.trans_result || []).map((item) => item.dst || "");
+          if (lines.length !== texts.length) {
+            return resolve({ ok: false, status: "line_mismatch", lineMismatch: true, lines: [] });
+          }
+          resolve({ ok: true, status, lines });
+        } catch (_) {
+          resolve({ ok: false, status: "parse_error", lines: [] });
+        }
+      }
+    );
+  });
+
+  // 标准版 1 QPS 触发 54003 时自动退避重试一次
+  if (!res.ok && res.errorCode === "54003" && !retried && Date.now() - START_TIME < TIME_BUDGET_MS - 2000) {
+    logDebug("百度 API 触发 QPS 限流 (54003)，延迟 1.1s 重试");
+    await sleep(1100);
+    return requestBaidu(texts, _srcLang, true);
+  }
+  return res;
+}
+
+function normalizeBaiduLang(lang) {
+  const lower = (lang || "zh-Hans").toLowerCase().replace("_", "-");
+  const map = {
+    "zh-hans": "zh",
+    "zh-cn": "zh",
+    zh: "zh",
+    "zh-hant": "cht",
+    "zh-tw": "cht",
+    "zh-hk": "cht",
+    ja: "jp",
+    ko: "kor",
+    fr: "fra",
+    es: "spa",
+    ar: "ara",
+    vi: "vie",
+    en: "en",
+    ru: "ru",
+    de: "de",
+    pt: "pt",
+    it: "it",
+    th: "th",
+  };
+  return map[lower] || map[lower.split("-")[0]] || lower.split("-")[0];
+}
+
+// 引擎 2：微软 Edge 免 Token 数组接口
+function requestEdge(texts) {
+  return new Promise((resolve) => {
+    const to = encodeURIComponent(TARGET_LANG);
+    $httpClient.post(
+      {
+        url: `https://edge.microsoft.com/translate/translatetext?from=&to=${to}&isEnterpriseClient=false`,
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+        },
+        body: JSON.stringify(texts),
+      },
+      (err, resp, data) => {
+        const status = resp?.status || 0;
+        if (err || status !== 200 || !data) {
+          return resolve({ ok: false, status: err || status, lines: [] });
+        }
+        try {
+          const parsed = JSON.parse(data);
+          if (!Array.isArray(parsed) || parsed.length !== texts.length) {
+            return resolve({ ok: false, status: "bad_shape", lines: [] });
+          }
+          const lines = parsed.map((item) => {
+            if (typeof item === "string") return item;
+            return item?.translations?.[0]?.text || "";
+          });
+          resolve({ ok: true, status, lines });
+        } catch (_) {
+          resolve({ ok: false, status: "parse_error", lines: [] });
+        }
+      }
+    );
+  });
+}
+
+// 引擎 3：腾讯交互翻译 TranSmart 免 Key 批量数组接口
+function requestTransmart(texts, srcLang) {
+  return new Promise((resolve) => {
+    const src = normalizeTransmartLang(srcLang) || "en";
+    const dst = normalizeTransmartLang(TARGET_LANG) || "zh";
+    $httpClient.post(
+      {
+        url: "https://transmart.qq.com/api/imt",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Origin: "https://transmart.qq.com",
+          Referer: "https://transmart.qq.com/",
+        },
+        body: JSON.stringify({
+          header: {
+            fn: "auto_translation_batch",
+            client_key: "browser-chrome-131.0.0-Windows-10",
+          },
+          type: "plain",
+          model_category: "normal",
+          source: { lang: src, text_list: texts },
+          target: { lang: dst },
+        }),
+      },
+      (err, resp, data) => {
+        const status = resp?.status || 0;
+        if (err || status !== 200 || !data) {
+          return resolve({ ok: false, status: err || status, lines: [] });
+        }
+        try {
+          const parsed = JSON.parse(data);
+          const list = parsed?.auto_translation;
+          if (!Array.isArray(list) || list.length !== texts.length) {
+            return resolve({
+              ok: false,
+              status: parsed?.header?.ret_code || "bad_shape",
+              lines: [],
+            });
+          }
+          resolve({ ok: true, status, lines: list });
+        } catch (_) {
+          resolve({ ok: false, status: "parse_error", lines: [] });
+        }
+      }
+    );
+  });
+}
+
+function normalizeTransmartLang(lang) {
+  if (!lang) return "";
+  const lower = lang.toLowerCase().replace("_", "-");
+  if (lower.startsWith("zh")) return "zh";
+  return lower.split("-")[0];
+}
+
+// 引擎 4：Google GTX（带防错行校验）
 function requestGoogleGtx(texts) {
   return new Promise((resolve) => {
     $httpClient.post(
@@ -262,7 +579,8 @@ function requestGoogleGtx(texts) {
         )}&dt=t`,
         headers: {
           "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
-          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+          "User-Agent":
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
         },
         body: `q=${encodeURIComponent(texts.join("\n"))}`,
       },
@@ -274,7 +592,11 @@ function requestGoogleGtx(texts) {
         try {
           const parsed = JSON.parse(data);
           const full = (parsed[0] || []).map((seg) => seg[0] || "").join("");
-          resolve({ ok: true, status, lines: full.split("\n") });
+          const lines = full.split("\n");
+          if (lines.length !== texts.length) {
+            return resolve({ ok: false, status: "line_mismatch", lineMismatch: true, lines: [] });
+          }
+          resolve({ ok: true, status, lines });
         } catch (_) {
           resolve({ ok: false, status: "parse_error", lines: [] });
         }
@@ -283,7 +605,7 @@ function requestGoogleGtx(texts) {
   });
 }
 
-// 引擎 2：Google Dict Chrome Extension
+// 引擎 5：Google Dict（带防错行校验）
 function requestGoogleDict(texts) {
   return new Promise((resolve) => {
     $httpClient.post(
@@ -293,7 +615,8 @@ function requestGoogleDict(texts) {
         )}`,
         headers: {
           "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         },
         body: `q=${encodeURIComponent(texts.join("\n"))}`,
       },
@@ -308,43 +631,11 @@ function requestGoogleDict(texts) {
             ? parsed.map((item) => (Array.isArray(item) ? item[0] : item)).join("")
             : "";
           if (!full) return resolve({ ok: false, status: "empty", lines: [] });
-          resolve({ ok: true, status, lines: full.split("\n") });
-        } catch (_) {
-          resolve({ ok: false, status: "parse_error", lines: [] });
-        }
-      }
-    );
-  });
-}
-
-// 引擎 3：MyMemory（脱离 Google 出口的兜底）
-function requestMyMemory(texts, srcLang) {
-  return new Promise((resolve) => {
-    const sl = normalizeMyMemoryLang(srcLang);
-    const tl = normalizeMyMemoryLang(TARGET_LANG);
-    const q = encodeURIComponent(texts.join("\n"));
-    $httpClient.get(
-      {
-        url: `https://api.mymemory.translated.net/get?q=${q}&langpair=${encodeURIComponent(
-          `${sl}|${tl}`
-        )}`,
-        headers: {
-          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
-        },
-      },
-      (err, resp, data) => {
-        const status = resp?.status || 0;
-        if (err || status !== 200 || !data) {
-          return resolve({ ok: false, status: err || status, lines: [] });
-        }
-        try {
-          const parsed = JSON.parse(data);
-          if (parsed?.responseStatus !== 200) {
-            return resolve({ ok: false, status: parsed?.responseStatus || "err", lines: [] });
+          const lines = full.split("\n");
+          if (lines.length !== texts.length) {
+            return resolve({ ok: false, status: "line_mismatch", lineMismatch: true, lines: [] });
           }
-          const full = parsed?.responseData?.translatedText || "";
-          if (!full) return resolve({ ok: false, status: "empty", lines: [] });
-          resolve({ ok: true, status, lines: full.split("\n") });
+          resolve({ ok: true, status, lines });
         } catch (_) {
           resolve({ ok: false, status: "parse_error", lines: [] });
         }
@@ -353,15 +644,7 @@ function requestMyMemory(texts, srcLang) {
   });
 }
 
-function normalizeMyMemoryLang(lang) {
-  if (!lang) return "en";
-  const lower = lang.toLowerCase();
-  if (lower === "zh-hans" || lower === "zh-cn") return "zh-CN";
-  if (lower === "zh-hant" || lower === "zh-tw" || lower === "zh-hk") return "zh-TW";
-  return lang.split("-")[0];
-}
-
-// ================= 4. XML 转义工具 =================
+// ================= 5. XML 转义与纯 JS MD5 =================
 
 function decodeXml(str) {
   return str
@@ -380,4 +663,134 @@ function encodeXml(str) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function md5(str) {
+  function utf8Encode(s) {
+    return unescape(encodeURIComponent(s));
+  }
+  function add(x, y) {
+    const lsw = (x & 0xffff) + (y & 0xffff);
+    const msw = (x >> 16) + (y >> 16) + (lsw >> 16);
+    return (msw << 16) | (lsw & 0xffff);
+  }
+  function rol(num, cnt) {
+    return (num << cnt) | (num >>> (32 - cnt));
+  }
+  function cmn(q, a, b, x, s, t) {
+    return add(rol(add(add(a, q), add(x, t)), s), b);
+  }
+  function ff(a, b, c, d, x, s, t) {
+    return cmn((b & c) | (~b & d), a, b, x, s, t);
+  }
+  function gg(a, b, c, d, x, s, t) {
+    return cmn((b & d) | (c & ~d), a, b, x, s, t);
+  }
+  function hh(a, b, c, d, x, s, t) {
+    return cmn(b ^ c ^ d, a, b, x, s, t);
+  }
+  function ii(a, b, c, d, x, s, t) {
+    return cmn(c ^ (b | ~d), a, b, x, s, t);
+  }
+
+  const s = utf8Encode(str);
+  const len = s.length;
+  const words = [];
+  for (let i = 0; i < len; i++) {
+    words[i >> 2] = (words[i >> 2] || 0) | ((s.charCodeAt(i) & 0xff) << ((i % 4) * 8));
+  }
+  words[len >> 2] = (words[len >> 2] || 0) | (0x80 << ((len % 4) * 8));
+  words[(((len + 8) >> 6) << 4) + 14] = len * 8;
+
+  let a = 1732584193;
+  let b = -271733879;
+  let c = -1732584194;
+  let d = 271733878;
+
+  for (let i = 0; i < words.length; i += 16) {
+    const oa = a, ob = b, oc = c, od = d;
+    const x = (idx) => words[i + idx] || 0;
+
+    a = ff(a, b, c, d, x(0), 7, -680876936);
+    d = ff(d, a, b, c, x(1), 12, -389564586);
+    c = ff(c, d, a, b, x(2), 17, 606105819);
+    b = ff(b, c, d, a, x(3), 22, -1044525330);
+    a = ff(a, b, c, d, x(4), 7, -176418897);
+    d = ff(d, a, b, c, x(5), 12, 1200080426);
+    c = ff(c, d, a, b, x(6), 17, -1473231341);
+    b = ff(b, c, d, a, x(7), 22, -45705983);
+    a = ff(a, b, c, d, x(8), 7, 1770035416);
+    d = ff(d, a, b, c, x(9), 12, -1958414417);
+    c = ff(c, d, a, b, x(10), 17, -42063);
+    b = ff(b, c, d, a, x(11), 22, -1990404162);
+    a = ff(a, b, c, d, x(12), 7, 1804603682);
+    d = ff(d, a, b, c, x(13), 12, -40341101);
+    c = ff(c, d, a, b, x(14), 17, -1502002290);
+    b = ff(b, c, d, a, x(15), 22, 1236535329);
+
+    a = gg(a, b, c, d, x(1), 5, -165796510);
+    d = gg(d, a, b, c, x(6), 9, -1069501632);
+    c = gg(c, d, a, b, x(11), 14, 643717713);
+    b = gg(b, c, d, a, x(0), 20, -373897302);
+    a = gg(a, b, c, d, x(5), 5, -701558691);
+    d = gg(d, a, b, c, x(10), 9, 38016083);
+    c = gg(c, d, a, b, x(15), 14, -660478335);
+    b = gg(b, c, d, a, x(4), 20, -405537848);
+    a = gg(a, b, c, d, x(9), 5, 568446438);
+    d = gg(d, a, b, c, x(14), 9, -1019803690);
+    c = gg(c, d, a, b, x(3), 14, -187363961);
+    b = gg(b, c, d, a, x(8), 20, 1163531501);
+    a = gg(a, b, c, d, x(13), 5, -1444681467);
+    d = gg(d, a, b, c, x(2), 9, -51403784);
+    c = gg(c, d, a, b, x(7), 14, 1735328473);
+    b = gg(b, c, d, a, x(12), 20, -1926607734);
+
+    a = hh(a, b, c, d, x(5), 4, -378558);
+    d = hh(d, a, b, c, x(8), 11, -2022574463);
+    c = hh(c, d, a, b, x(11), 16, 1839030562);
+    b = hh(b, c, d, a, x(14), 23, -35309556);
+    a = hh(a, b, c, d, x(1), 4, -1530992060);
+    d = hh(d, a, b, c, x(4), 11, 1272893353);
+    c = hh(c, d, a, b, x(7), 16, -155497632);
+    b = hh(b, c, d, a, x(10), 23, -1094730640);
+    a = hh(a, b, c, d, x(13), 4, 681279174);
+    d = hh(d, a, b, c, x(0), 11, -358537222);
+    c = hh(c, d, a, b, x(3), 16, -722521979);
+    b = hh(b, c, d, a, x(6), 23, 76029189);
+    a = hh(a, b, c, d, x(9), 4, -640364487);
+    d = hh(d, a, b, c, x(12), 11, -421815835);
+    c = hh(c, d, a, b, x(15), 16, 530742520);
+    b = hh(b, c, d, a, x(2), 23, -995338651);
+
+    a = ii(a, b, c, d, x(0), 6, -198630844);
+    d = ii(d, a, b, c, x(7), 10, 1126891415);
+    c = ii(c, d, a, b, x(14), 15, -1416354905);
+    b = ii(b, c, d, a, x(5), 21, -57434055);
+    a = ii(a, b, c, d, x(12), 6, 1700485571);
+    d = ii(d, a, b, c, x(3), 10, -1894986606);
+    c = ii(c, d, a, b, x(10), 15, -1051523);
+    b = ii(b, c, d, a, x(1), 21, -2054922799);
+    a = ii(a, b, c, d, x(8), 6, 1873313359);
+    d = ii(d, a, b, c, x(15), 10, -30611744);
+    c = ii(c, d, a, b, x(6), 15, -1560198380);
+    b = ii(b, c, d, a, x(13), 21, 1309151649);
+    a = ii(a, b, c, d, x(4), 6, -145523070);
+    d = ii(d, a, b, c, x(11), 10, -1120210379);
+    c = ii(c, d, a, b, x(2), 15, 718787259);
+    b = ii(b, c, d, a, x(9), 21, -343485551);
+
+    a = add(a, oa);
+    b = add(b, ob);
+    c = add(c, oc);
+    d = add(d, od);
+  }
+
+  const hex = "0123456789abcdef";
+  let out = "";
+  [a, b, c, d].forEach((n) => {
+    for (let j = 0; j < 4; j++) {
+      out += hex[(n >> (j * 8 + 4)) & 0xf] + hex[(n >> (j * 8)) & 0xf];
+    }
+  });
+  return out;
 }
