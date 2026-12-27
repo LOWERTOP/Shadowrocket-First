@@ -16995,7 +16995,7 @@ $done({ body });
 //       15 s lyrics). -> 6 s scroll / 18 s lyrics (module timeouts are
 //       8 s / 20 s, so the script still finishes inside them).
   async function runLyrics() {
-  const KEY = "UKIX.Spotify.Lyrics.v3";
+  const KEY = "UKIX.Spotify.Lyrics.v4";
   const DAY = 86400000;
   const MAX_LINES = 500;
   const COOLDOWN_MS = 15 * 60 * 1000;
@@ -17176,7 +17176,7 @@ $done({ body });
   function cache() {
     try {
       const value = JSON.parse($persistentStore.read(KEY) || "{}");
-      return value.version === 3 && value.tracks && typeof value.tracks === "object" ? value : { version: 3, tracks: {}, cooldowns: {} };
+      return value.version === 4 && value.tracks && typeof value.tracks === "object" ? value : { version: 4, tracks: {}, cooldowns: {} };
     } catch (_) { return { version: 3, tracks: {}, cooldowns: {} }; }
   }
   function save(change) {
@@ -17507,8 +17507,29 @@ $done({ body });
   // Drift-compensated, monotonic two-pointer alignment for Netease tlyric.
   // Eliminates constant global offset (e.g. 400-1200ms) via medianDelta and
   // prevents repeated-chorus / same-timestamp cross-matching.
+  let lastNeteaseShift = 0;
+  function hasValidTimeline(srcLines) {
+    let translatable = 0, positive = 0;
+    const distinctPos = new Set();
+    for (const line of srcLines) {
+      if (!isTranslatableLine(line)) continue;
+      translatable++;
+      const s = Number(line?.start);
+      if (Number.isFinite(s) && s > 0) {
+        positive++;
+        distinctPos.add(s);
+      }
+    }
+    if (distinctPos.size < 2) return false;
+    if (translatable >= 3 && positive / translatable < 0.5) return false;
+    return true;
+  }
   function alignNetease(srcLines, translated) {
     if (!Array.isArray(srcLines) || !srcLines.length || !Array.isArray(translated) || !translated.length) return null;
+    if (!hasValidTimeline(srcLines)) {
+      console.log("Spotify lyrics: skip netease-tlyric (invalid timeline)");
+      return null;
+    }
     const sorted = translated
       .filter(t => lineText(t?.words) && Number.isFinite(Number(t?.start)))
       .map(t => ({ start: Number(t.start), words: lineText(t.words) }))
@@ -17520,7 +17541,7 @@ $done({ body });
     let p = 0;
     for (const line of srcLines) {
       const s = Number(line?.start);
-      if (!Number.isFinite(s)) continue;
+      if (!Number.isFinite(s) || s <= 0) continue;
       while (p + 1 < sorted.length && sorted[p + 1].start <= s) p++;
       let best = null, bestAbs = Infinity;
       for (const k of [p, p + 1]) {
@@ -17540,34 +17561,45 @@ $done({ body });
       const mid = Math.floor(deltas.length / 2);
       shift = deltas.length % 2 ? deltas[mid] : Math.round((deltas[mid - 1] + deltas[mid]) / 2);
     }
+    lastNeteaseShift = shift;
 
-    // 2) Monotonic two-pointer nearest-neighbor alignment after drift compensation (<= 600ms).
+    // 2) Monotonic interval-merging alignment after drift compensation.
+    //    Handles Spotify merged lines vs. Netease split lines without losing half-lines.
     const WINDOW = 600;
+    const MAX_SPAN = 8000;
     const aligned = new Array(srcLines.length).fill("");
     let j = 0;
     for (let i = 0; i < srcLines.length; i++) {
       const s = Number(srcLines[i]?.start);
       if (!Number.isFinite(s) || !isTranslatableLine(srcLines[i])) continue;
-      while (j < sorted.length && (sorted[j].start - shift) < s - WINDOW) j++;
-      let bestIdx = -1, bestAbs = WINDOW + 1;
-      for (let k = j; k < sorted.length; k++) {
-        const diff = (sorted[k].start - shift) - s;
-        if (diff > WINDOW) break;
-        const abs = Math.abs(diff);
-        if (abs < bestAbs) {
-          bestAbs = abs;
-          bestIdx = k;
+      let nextStart = Infinity;
+      for (let n = i + 1; n < srcLines.length; n++) {
+        const ns = Number(srcLines[n]?.start);
+        if (isTranslatableLine(srcLines[n]) && Number.isFinite(ns) && ns > s) {
+          nextStart = ns;
+          break;
         }
       }
-      if (bestIdx !== -1) {
-        aligned[i] = sorted[bestIdx].words;
-        j = bestIdx + 1;
+      const winStart = s - WINDOW;
+      const winEnd = Number.isFinite(nextStart)
+        ? Math.min(s + MAX_SPAN, Math.max(s + 300, nextStart - WINDOW))
+        : s + MAX_SPAN;
+      while (j < sorted.length && (sorted[j].start - shift) < winStart) j++;
+      const parts = [];
+      while (j < sorted.length) {
+        const adj = sorted[j].start - shift;
+        if (adj >= winEnd) break;
+        // Same-timestamp lines: consume only one when the next source line shares this exact start.
+        if (parts.length > 0 && adj === s && i + 1 < srcLines.length && Number(srcLines[i + 1]?.start) === s) break;
+        parts.push(sorted[j].words);
+        j++;
       }
+      if (parts.length) aligned[i] = parts.join(" ");
     }
 
     if (isQualityTranslation(srcLines, aligned, 0.6)) return aligned;
     const { covered, total } = coverageStats(srcLines, aligned);
-    console.log(`Spotify lyrics: skip netease-tlyric (low coverage ${covered}/${total})`);
+    console.log(`Spotify lyrics: skip netease-tlyric (low coverage ${covered}/${total}, shift=${shift}ms)`);
     return null;
   }
   // Skip translation when the lyrics are already in the target language.
@@ -17935,7 +17967,7 @@ $done({ body });
       if (output.every((line, i) => line === lines[i].words)) return null;
       storeTrack(id, { translations: { ...(cache().tracks[id]?.translations || {}), [target]: { source, lines: output, expires: now() + 7 * DAY } } });
       const { covered, total } = coverageStats(lines, output);
-      console.log(`Spotify lyrics: hit ${engineName} (${covered}/${total})`);
+      console.log(engineName === "netease-tlyric" ? `Spotify lyrics: hit netease-tlyric (${covered}/${total}, shift=${lastNeteaseShift}ms)` : `Spotify lyrics: hit ${engineName} (${covered}/${total})`);
       return output;
     }
     // 1) Netease human translation first (highest priority, Chinese target;
@@ -18041,7 +18073,17 @@ $done({ body });
     if (!lyric) return null;
     const list = fields(lyric.payload), lineFields = list.filter(f => f.number === 2 && f.wire === 2);
     if (lineFields.length > MAX_LINES) return null;
-    const lines = lineFields.map(f => { const row = fields(f.payload); return { start: one(row, 1, 0)?.value || 0, words: str(row, 2) }; });
+    const readStartMs = row => {
+      const f0 = one(row, 1, 0);
+      if (f0 && Number.isFinite(f0.value)) return Number(f0.value);
+      const f2 = one(row, 1, 2);
+      if (f2) {
+        const parsed = Number(text(f2.payload).trim());
+        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+      }
+      return 0;
+    };
+    const lines = lineFields.map(f => { const row = fields(f.payload); return { start: readStartMs(row), words: str(row, 2) }; });
     const alternatives = list.filter(f => f.number === 9 && f.wire === 2).map(f => { const row = fields(f.payload); return { language: str(row, 1), lines: row.filter(x => x.number === 2 && x.wire === 2).map(x => text(x.payload)) }; });
     return { top, lyric, list, lines, alternatives };
   }
@@ -18236,7 +18278,7 @@ $done({ body });
       const existingExt = findExistingTranslation(output.lines, output.alternatives);
       if (existingExt) {
         const { covered, total } = coverageStats(output.lines, existingExt);
-        console.log(`Spotify lyrics: hit netease-tlyric (merged ${covered}/${total})`);
+        console.log(`Spotify lyrics: hit netease-tlyric (merged ${covered}/${total}, shift=${lastNeteaseShift}ms)`);
         const origExtWords = output.lines.map(l => l.words);
         for (const a of output.alternatives) {
           if (languageKey(a.language) === "z1") a.language = altTag;
