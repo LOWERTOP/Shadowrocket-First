@@ -17203,11 +17203,18 @@ $done({ body });
   function markCooldown(vendor, durationMs) {
     if (!vendor) return;
     const ms = Math.min(24 * 3600000, Math.max(1000, Number(durationMs) || COOLDOWN_MS));
+    let logged = false;
     save(value => {
       value.cooldowns = value.cooldowns || {};
       const next = now() + ms;
-      if (!value.cooldowns[vendor] || next > value.cooldowns[vendor]) value.cooldowns[vendor] = next;
+      if (!value.cooldowns[vendor] || next > value.cooldowns[vendor]) {
+        value.cooldowns[vendor] = next;
+        logged = true;
+      }
     });
+    if (logged && TRANSLATE_VENDORS.has(vendor)) {
+      console.log(`Spotify lyrics: cooldown ${vendor} (${Math.max(1, Math.round(ms / 60000))}m)`);
+    }
   }
   function storeTrack(id, update) {
     save(value => { value.tracks[id] = { ...(value.tracks[id] || {}), ...update, updated: now() }; });
@@ -17349,8 +17356,11 @@ $done({ body });
       if (!meaningful(lines)) continue;
       const translated = lrc(result.tlyric?.lyric), alternatives = [];
       if (/^zh(?:-|$)/i.test(target) && translated.length) {
-        const aligned = lines.map(line => translated.find(t => Math.abs(t.start - line.start) <= 150)?.words || "");
-        if (aligned.some(Boolean) && matchesTarget(aligned.join(" "))) alternatives.push({ language: "z1", lines: aligned });
+        const aligned = alignNetease(lines, translated);
+        if (aligned) {
+          const origWords = lines.map(l => l.words);
+          alternatives.push({ language: "z1", lines: aligned.map((w, i) => lineText(w) ? w : origWords[i]) });
+        }
       }
       return { sync: words.length ? 2 : 1, lines, provider: "NeteaseMusic", providerId: String(song.id), alternatives };
     }
@@ -17444,7 +17454,7 @@ $done({ body });
         const out = await translateWithEngine(vendor, chinese, "zh-TW", bypassCooldown);
         if (out && out.length === chinese.length) {
           const res = [...arr];
-          idx.forEach((origIdx, j) => { res[origIdx] = out[j]; });
+          idx.forEach((origIdx, j) => { if (out[j] && out[j].trim()) res[origIdx] = out[j]; });
           return res;
         }
       } catch (_) { /* try next vendor */ }
@@ -17472,6 +17482,94 @@ $done({ body });
     if (cjk + latin === 0) return true;
     return cjk / (cjk + latin) >= 0.3;
   };
+  const lineText = x => (typeof x === "string" ? x : String(x?.words || "")).trim();
+  function isTranslatableLine(s) {
+    return lineText(s).replace(/[♪♫♬♩·•…—–\-_\s\p{P}\p{S}]/gu, "").length > 0;
+  }
+  function coverageStats(srcLines, transLines) {
+    let total = 0, covered = 0;
+    for (let i = 0; i < srcLines.length; i++) {
+      if (!isTranslatableLine(srcLines[i])) continue;
+      total++;
+      if (lineText(transLines?.[i])) covered++;
+    }
+    return { covered, total };
+  }
+  function isQualityTranslation(srcLines, transLines, minCoverage = 0.6) {
+    if (!Array.isArray(srcLines) || !Array.isArray(transLines) || transLines.length !== srcLines.length) return false;
+    const { covered, total } = coverageStats(srcLines, transLines);
+    if (total === 0) return false;
+    const minRequired = total < 4 ? 1 : Math.ceil(total * minCoverage);
+    if (covered < minRequired) return false;
+    const nonEmpty = transLines.map(lineText).filter(Boolean);
+    return nonEmpty.length > 0 && matchesTarget(nonEmpty.join("\n"));
+  }
+  // Drift-compensated, monotonic two-pointer alignment for Netease tlyric.
+  // Eliminates constant global offset (e.g. 400-1200ms) via medianDelta and
+  // prevents repeated-chorus / same-timestamp cross-matching.
+  function alignNetease(srcLines, translated) {
+    if (!Array.isArray(srcLines) || !srcLines.length || !Array.isArray(translated) || !translated.length) return null;
+    const sorted = translated
+      .filter(t => lineText(t?.words) && Number.isFinite(Number(t?.start)))
+      .map(t => ({ start: Number(t.start), words: lineText(t.words) }))
+      .sort((a, b) => a.start - b.start);
+    if (!sorted.length) return null;
+
+    // 1) Estimate global constant drift using medianDelta within ±2000ms.
+    const deltas = [];
+    let p = 0;
+    for (const line of srcLines) {
+      const s = Number(line?.start);
+      if (!Number.isFinite(s)) continue;
+      while (p + 1 < sorted.length && sorted[p + 1].start <= s) p++;
+      let best = null, bestAbs = Infinity;
+      for (const k of [p, p + 1]) {
+        if (k >= 0 && k < sorted.length) {
+          const d = sorted[k].start - s;
+          if (Math.abs(d) <= 2000 && Math.abs(d) < bestAbs) {
+            bestAbs = Math.abs(d);
+            best = d;
+          }
+        }
+      }
+      if (best !== null) deltas.push(best);
+    }
+    let shift = 0;
+    if (deltas.length) {
+      deltas.sort((a, b) => a - b);
+      const mid = Math.floor(deltas.length / 2);
+      shift = deltas.length % 2 ? deltas[mid] : Math.round((deltas[mid - 1] + deltas[mid]) / 2);
+    }
+
+    // 2) Monotonic two-pointer nearest-neighbor alignment after drift compensation (<= 600ms).
+    const WINDOW = 600;
+    const aligned = new Array(srcLines.length).fill("");
+    let j = 0;
+    for (let i = 0; i < srcLines.length; i++) {
+      const s = Number(srcLines[i]?.start);
+      if (!Number.isFinite(s) || !isTranslatableLine(srcLines[i])) continue;
+      while (j < sorted.length && (sorted[j].start - shift) < s - WINDOW) j++;
+      let bestIdx = -1, bestAbs = WINDOW + 1;
+      for (let k = j; k < sorted.length; k++) {
+        const diff = (sorted[k].start - shift) - s;
+        if (diff > WINDOW) break;
+        const abs = Math.abs(diff);
+        if (abs < bestAbs) {
+          bestAbs = abs;
+          bestIdx = k;
+        }
+      }
+      if (bestIdx !== -1) {
+        aligned[i] = sorted[bestIdx].words;
+        j = bestIdx + 1;
+      }
+    }
+
+    if (isQualityTranslation(srcLines, aligned, 0.6)) return aligned;
+    const { covered, total } = coverageStats(srcLines, aligned);
+    console.log(`Spotify lyrics: skip netease-tlyric (low coverage ${covered}/${total})`);
+    return null;
+  }
   // Skip translation when the lyrics are already in the target language.
   // Detected by script, which is reliable for CJK languages: Chinese is CJK
   // with no Hangul/Kana; Japanese carries Kana; Korean carries Hangul.
@@ -17763,9 +17861,7 @@ $done({ body });
       out.push(one && one.length ? one[0] : line);
     }
     if (out.length !== chunk.length) {
-      const aligned = alignLines(mismatchLines, chunk.length);
-      if (!aligned || !matchesTarget(aligned.join("\n"))) return null;
-      return aligned;
+      return null;
     }
     if (!matchesTarget(out.join("\n"))) return null;
     return out;
@@ -17799,8 +17895,8 @@ $done({ body });
       if (result.code !== 200 || result.nolyric || result.uncollected) continue;
       const translated = lrc(result.tlyric?.lyric);
       if (!translated.length) continue;
-      const aligned = lines.map(line => translated.find(t => Math.abs(t.start - line.start) <= 150)?.words || "");
-      if (aligned.some(Boolean) && matchesTarget(aligned.join(" "))) return aligned;
+      const aligned = alignNetease(lines, translated);
+      if (aligned) return aligned;
     }
     return null;
   }
@@ -17808,22 +17904,28 @@ $done({ body });
     // Skip when the official response already has a Chinese translation,
     // or when a "z1" alternative (this module's own translation marker,
     // from the 2025 app2smile-based script) is already present.
-    if (!translate || alternatives.some(a => languageKey(a.language) === languageKey(target) || languageKey(a.language) === "z1")) return null;
+    if (!translate) return null;
+    if (alternatives.some(a => (languageKey(a.language) === languageKey(target) || languageKey(a.language) === "z1") && isQualityTranslation(lines, a.lines, 0.6))) return null;
     if (lyricsAlreadyTarget(lines)) return null;
     const source = lines.map(line => line.words).join("\n"), saved = cache().tracks[id]?.translations?.[target];
     if (saved?.source === source && saved.expires > now()) {
-      // A cached translation from before the language check may be in the
-      // wrong language (e.g. English for a Chinese target); reject it so a
-      // fresh translation is attempted instead of showing the wrong language.
-      if (matchesTarget(saved.lines.join("\n"))) return saved.lines;
+      // Reject stale/sparse cached translations as well as wrong-language ones.
+      if (isQualityTranslation(lines, saved.lines, 0.6)) {
+        const { covered, total } = coverageStats(lines, saved.lines);
+        console.log(`Spotify lyrics: hit cache (${covered}/${total})`);
+        return saved.lines;
+      }
     }
     const sourceTexts = lines.map(line => line.words);
-    async function keep(output) {
+    async function keep(output, engineName) {
       if (!output) return null;
+      if (!isQualityTranslation(lines, output, 0.6)) return null;
       // Translation services already output Simplified for a zh-CN target;
       // no re-conversion here (it would waste a service call per song).
       if (output.every((line, i) => line === lines[i].words)) return null;
       storeTrack(id, { translations: { ...(cache().tracks[id]?.translations || {}), [target]: { source, lines: output, expires: now() + 7 * DAY } } });
+      const { covered, total } = coverageStats(lines, output);
+      console.log(`Spotify lyrics: hit ${engineName} (${covered}/${total})`);
       return output;
     }
     // 1) Netease human translation first (highest priority, Chinese target;
@@ -17831,8 +17933,8 @@ $done({ body });
     if (provider !== "NeteaseMusic") {
       try {
         const human = await neteaseTranslation(cache().tracks[id]?.info, lines);
-        if (human && human.some(Boolean)) {
-          const kept = await keep(human);
+        if (human) {
+          const kept = await keep(human, "netease-tlyric");
           if (kept) return kept;
         }
       } catch (_) { /* fall through to machine translation */ }
@@ -17848,7 +17950,7 @@ $done({ body });
     for (const vendor of candidates) {
       if (now() >= deadline) break;
       try {
-        const kept = await keep(await translateWithEngine(vendor, sourceTexts, undefined, bypassCooldown));
+        const kept = await keep(await translateWithEngine(vendor, sourceTexts, undefined, bypassCooldown), vendor);
         if (kept) return kept;
       } catch (_) { /* try next engine */ }
     }
@@ -18028,8 +18130,9 @@ $done({ body });
       // translate button still offers the translation alone. The write-back
       // mirrors the SIMPLIFIED_TARGET block above: JSON writes into the
       // document, proto rebuilds the line fields in native.list.
+      const origNativeWords = native.lines.map(l => l.words);
       for (let i = 0; i < native.lines.length; i++) {
-        const t = translated[i];
+        const t = lineText(translated[i]);
         if (t && t !== native.lines[i].words) native.lines[i].words = native.lines[i].words + "\n" + t;
       }
       if (format === "json" && document?.lyrics) {
@@ -18061,7 +18164,7 @@ $done({ body });
       // line objects (startTimeMs / words / syllables / endTimeMs,
       // endTimeMs "0" as in Spotify's own data); proto encodes each
       // alternative line as a plain string (per the Alternative schema).
-      const extra = { language: "z1", lines: translated.map((words, i) => ({ start: native.lines[i]?.start || 0, words })) };
+      const extra = { language: "z1", lines: translated.map((words, i) => ({ start: native.lines[i]?.start || 0, words: lineText(words) || origNativeWords[i] || "" })) };
       if (format === "json") {
         document.lyrics.alternatives = [...native.alternatives, { language: extra.language, lines: extra.lines.map(line => ({ startTimeMs: String(line.start), words: line.words, syllables: [], endTimeMs: "0" })) }]; document.lyrics.showTranslation = true;
         return response(utf8(JSON.stringify(document)), 200, format);
@@ -18084,15 +18187,19 @@ $done({ body });
     // Lines stay in the original language; the translation goes ONLY into
     // alternatives, and showTranslation=true makes the lyrics-page
     // translate button appear.
-    if (translated) output.alternatives.push({ language: "z1", lines: translated });
-    // [2026-12-05] Default bilingual display (same mechanism as the native
-    // branch): merge the translation into the main lines, so the lyrics
-    // view shows both languages without tapping the translate button.
-    // The response below is built from output.lines, so the rewrite
-    // carries into both the JSON document and the proto encoding.
-    if (translated) for (let i = 0; i < output.lines.length; i++) {
-      const t = translated[i];
-      if (t && t !== output.lines[i].words) output.lines[i].words = output.lines[i].words + "\n" + t;
+    if (translated) {
+      const origExtWords = output.lines.map(l => l.words);
+      output.alternatives = output.alternatives.filter(a => languageKey(a.language) !== "z1");
+      output.alternatives.push({ language: "z1", lines: translated.map((words, i) => lineText(words) || origExtWords[i] || "") });
+      // [2026-12-05] Default bilingual display (same mechanism as the native
+      // branch): merge the translation into the main lines, so the lyrics
+      // view shows both languages without tapping the translate button.
+      // The response below is built from output.lines, so the rewrite
+      // carries into both the JSON document and the proto encoding.
+      for (let i = 0; i < output.lines.length; i++) {
+        const t = lineText(translated[i]);
+        if (t && t !== output.lines[i].words) output.lines[i].words = output.lines[i].words + "\n" + t;
+      }
     }
     if (format === "json") return response(utf8(JSON.stringify({ lyrics: {
       syncType: ["UNSYNCED", "LINE_SYNCED", "SYLLABLE_SYNCED"][output.sync],
