@@ -1,4 +1,4 @@
-#!name=🅳🅸🆂🅲🅾🆁🅳 双语增强
+#!name=🅳🅸🆂🅲🅾🆁🅳 自动翻译
 #!icon=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/refs/heads/main/img/Discord.png
 #!desc=为 Discord 消息生成双语对照，内置五级翻译引擎自动回退（百度 API → Edge → 腾讯 TranSmart → Google GTX → Google Dict），支持语法占位符保护、消息级短缓存、15 分钟失败冷却及译文位置选项；新消息可能需重新进入频道触发刷新。
 #!category=功能增强
