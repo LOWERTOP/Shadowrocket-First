@@ -2,8 +2,8 @@
 #!icon=https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/YouTube_01.png
 #!desc=拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退（百度 API -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict），支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。
 #!category=媒体增强
-#!arguments=模式:top,语言:zh-Hans,百度翻译:,调试:false
-#!arguments-desc=模式：trans（仅译文）、top（译文在上）、bottom（原文在上，兼容 bilingual）\n语言：目标语言代码（zh-Hans=简中，zh-Hant=繁中，en=英文，ja=日文，ko=韩文）\n百度翻译：支持填写百度翻译API，默认为空，填写格式为【APPID:密钥】\n调试：true 开启详细日志，false 仅输出关键信息与报错
+#!arguments=翻译模式:top,目标语言:zh-Hans,百度翻译:false,翻译账户:自行申请并填写,翻译密钥:自行申请并填写,调试日志:false
+#!arguments-desc=翻译模式：trans（仅译文）、top（译文在上）、bottom（原文在上，兼容 bilingual）\n目标语言：目标语言代码（zh-Hans=简中，zh-Hant=繁中，en=英文，ja=日文，ko=韩文）\n百度翻译：启用百度翻译（可选），开启后需填写翻译账户与翻译密钥\n翻译账户：百度翻译开放平台的 APP ID\n翻译密钥：百度翻译开放平台的密钥\n调试日志：true 开启详细日志，false 仅输出关键信息与报错
 #!author=LOWERTOP
 #!homepage=https://github.com/LOWERTOP/Shadowrocket-First
 
@@ -12,7 +12,7 @@ AND,((DOMAIN-SUFFIX,youtube.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
 AND,((DOMAIN,youtubei.googleapis.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
 
 [Script]
-YT-Sub-Google = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=25,argument=mode={{{模式}}}&lang={{{语言}}}&baidu={{{百度翻译}}}&debug={{{调试}}},script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/YT-Sub.js?v=7
+YT-Sub-Google = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=25,argument=mode={{{翻译模式}}}&lang={{{目标语言}}}&baiduEnabled={{{百度翻译}}}&baiduAppId={{{翻译账户}}}&baiduKey={{{翻译密钥}}}&debug={{{调试日志}}},script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/YT-Sub.js?v=8
 
 [MITM]
 hostname = %APPEND% www.youtube.com, m.youtube.com, youtubei.googleapis.com

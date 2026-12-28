@@ -1,5 +1,5 @@
 /**
- * Shadowrocket YouTube timedtext 字幕翻译 v7
+ * Shadowrocket YouTube timedtext 字幕翻译 v8
  * 五级自动回退：百度官方 API（选填） -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict
  * 特性：同语言自动跳过 / 15 分钟引擎冷却 / 最近 3 视频本地缓存 / 18 秒超时保底 / Google 错行拦截
  */
@@ -14,8 +14,8 @@ const START_TIME = Date.now();
 const ARGS = parseArguments(typeof $argument !== "undefined" ? $argument : "");
 const MODE = normalizeMode(ARGS.mode);
 const TARGET_LANG = ARGS.lang || "zh-Hans";
-const DEBUG = String(ARGS.debug || "").toLowerCase() === "true";
-const BAIDU_CRED = parseBaiduCred(ARGS.baidu);
+const DEBUG = parseBool(ARGS.debug, false);
+const BAIDU_CRED = parseBaiduCred(ARGS.baiduEnabled, ARGS.baiduAppId, ARGS.baiduKey, ARGS.baidu);
 
 function logInfo(msg) {
   console.log(`[YT-Sub] ${msg}`);
@@ -69,8 +69,28 @@ function logDebug(msg) {
 
 // ================= 0. 参数、语言与缓存 =================
 
+function stripQuotes(raw) {
+  return String(raw || "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
+function parseBool(raw, defaultVal = false) {
+  const cleaned = stripQuotes(raw).toLowerCase();
+  if (!cleaned || cleaned.includes("{{{")) return defaultVal;
+  if (["true", "1", "on", "yes"].includes(cleaned)) return true;
+  if (["false", "0", "off", "no"].includes(cleaned)) return false;
+  return defaultVal;
+}
+
 function parseArguments(argStr) {
-  const params = { mode: "trans", lang: "zh-Hans", baidu: "", debug: "false" };
+  const params = {
+    mode: "trans",
+    lang: "zh-Hans",
+    baidu: "",
+    baiduEnabled: "false",
+    baiduAppId: "",
+    baiduKey: "",
+    debug: "false",
+  };
   if (!argStr || typeof argStr !== "string") return params;
 
   const cleaned = argStr.trim().replace(/^["']|["']$/g, "");
@@ -80,8 +100,9 @@ function parseArguments(argStr) {
     const key = pair.slice(0, eqIdx).trim();
     let val = pair.slice(eqIdx + 1).trim();
     try {
-      val = decodeURIComponent(val).trim();
+      val = decodeURIComponent(val);
     } catch (_) {}
+    val = stripQuotes(val);
     if (key && val && !val.includes("{{{")) {
       params[key] = val;
     }
@@ -96,13 +117,32 @@ function normalizeMode(mode) {
   return "trans";
 }
 
-function parseBaiduCred(raw) {
-  if (!raw || typeof raw !== "string") return null;
-  const idx = raw.indexOf(":");
+function parseBaiduCred(enabledRaw, appidRaw, keyRaw, legacyRaw) {
+  const BAIDU_PLACEHOLDER = "自行申请并填写";
+  if (parseBool(enabledRaw, false)) {
+    const appid = stripQuotes(appidRaw);
+    const secret = stripQuotes(keyRaw);
+    if (
+      appid &&
+      secret &&
+      appid !== BAIDU_PLACEHOLDER &&
+      secret !== BAIDU_PLACEHOLDER &&
+      !appid.includes("{{{") &&
+      !secret.includes("{{{")
+    ) {
+      return { appid, secret };
+    }
+    return null;
+  }
+  // 兼容旧版单字段 baidu=APPID:密钥 格式（未显式开启 3 参数时）
+  if (!legacyRaw || typeof legacyRaw !== "string") return null;
+  const cleaned = stripQuotes(legacyRaw);
+  const idx = cleaned.indexOf(":");
   if (idx <= 0) return null;
-  const appid = raw.slice(0, idx).trim();
-  const secret = raw.slice(idx + 1).trim();
-  return appid && secret ? { appid, secret } : null;
+  const appid = cleaned.slice(0, idx).trim();
+  const secret = cleaned.slice(idx + 1).trim();
+  if (!appid || !secret || appid === BAIDU_PLACEHOLDER || secret === BAIDU_PLACEHOLDER) return null;
+  return { appid, secret };
 }
 
 function extractSrcLang(url) {
