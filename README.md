@@ -47,9 +47,26 @@
 
 ### [YouTube 双语字幕](#youtube-双语字幕)
 
-> 模块拦截 YouTube 原文字幕并调用 Google 翻译对字幕进行翻译并实时回填。模块默认使用简体中文译文在上的双语模式，支持在 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)** 内自定义 **仅译文/译文在上/译文在下** 模式及支持填写标准的 Google 语言代码进行自定义 **目标语言** 
+> 拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退（百度 API -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict），支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。模块默认使用简体中文译文在上的双语模式，支持在 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)** 内自定义 **仅译文/译文在上/译文在下** 模式及支持填写标准的 Google 语言代码进行自定义 **目标语言** 
 > 
 > [![安装模块 双语字幕](https://img.shields.io/static/v1?label=安装模块&message=双语字幕&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/YouTubSub.module "一键安装本模块")
+
+### [Spotify 声田增强](#spotify-声田增强)
+
+> 模块主要代码来自 [Reukix](https://github.com/Reukix)，原则上可以启用会员配置，包含去除首页广告和播放页广告。支持 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)**，可以调整歌词等选项，模块在原版代码的基础上增强为七级翻译自动回退（网易人工 → 百度 API → Edge → 腾讯 TranSmart → Google GTX → Google Dict → MyMemory），支持播放页 Canvas 上的浮动歌词显示双语，同时支持自定义原文与译文的上下位置及支持填写标准的 Google 语言代码进行自定义 **目标语言**，内置 15 分钟失败冷却记忆、同语言跳过与繁转简处理等。同时提供原作者的版本，各版本的差异和有效性请自行测试
+>
+> **模块的生效需要开启HTTP/2解密。软件分流节点须同注册地保持一致，首次登录或软件更新后可能需要重启、重新登录或重装**
+>
+> [![安装模块 声田增强](https://img.shields.io/static/v1?label=安装模块&message=声田增强&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/Spotify.sgmodule "一键安装本模块")
+> [![安装模块 原始版本](https://img.shields.io/static/v1?label=安装模块&message=原始版本&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/Reukix/ukix/main/Script/Spotify.sgmodule "一键安装本模块")
+
+### [Siri 大模型模块](#siri-大模型模块)
+
+> 本模块修改自 **baby** 托管于 [SirilLM/siri-llm](https://github.com/SirilLM/siri-llm) 仓库的版本，本仓仅做汉化与兼容性微调。Shadowrocket 需要 2.2.94 (3543) 及以上版本才能获得完整支持，低于此版本则仅支持在编辑参数中调整主要参数，其他参数的设置需要在设置面板中调整
+> 
+> 把 Siri 的通用问答、画图、写作与视觉智能修改成自定义大模型。支持 Grok / Claude / ChatGPT / Gemini / DeepSeek 和 OpenAI 兼容中转，DeepSeek 还可打开联网搜索并附来源卡片。须在 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)** 内填写相关内容，或在设置面板里调整：iOS 设置 → 千问 → 反馈与申诉
+>
+> [![安装模块 本仓版本](https://img.shields.io/static/v1?label=安装模块&message=本仓版本&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/SiriLLM.module "一键安装本模块")
 
 ### [红果果皮箱](#红果果皮箱)
 
@@ -231,23 +248,6 @@
 > **模块的生效需要遵循自上而下的 [优先级顺序](https://github.com/LOWERTOP/Shadowrocket#%E8%A7%84%E5%88%99%E4%BC%98%E5%85%88%E7%BA%A7)** <br>
 > **部分模块的生效需要清除相应的程序的缓存或者重新安装**
 
-> **[Siri 大模型模块](https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/SiriLLM.module)**
-> 
-> > 本模块原作者为 [baby](https://github.com/SirilLM/siri-llm)，上游资源位于 [SirilLM/siri-llm](https://github.com/SirilLM/siri-llm)，本仓仅做汉化与兼容性微调。Shadowrocket 需要 2.2.94 (3543) 及以上版本才能获得完整支持，低于此版本则仅支持在编辑参数中调整主要参数，其他参数的设置需要在设置面板中调整
-> > 
-> > 把 Siri 的通用问答、画图、写作与视觉智能修改成自定义大模型。支持 Grok / Claude / ChatGPT / Gemini / DeepSeek 和 OpenAI 兼容中转，DeepSeek 还可打开联网搜索并附来源卡片。须在 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)** 内填写相关内容，或在设置面板里调整：iOS 设置 → 千问 → 反馈与申诉
-> >
-> > [![安装模块 本仓版本](https://img.shields.io/static/v1?label=安装模块&message=本仓版本&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/SiriLLM.module "一键安装本模块")
-> 
-> **[Spotify 模块](https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/Spotify.sgmodule)**
-> 
-> > 模块主要代码来自 [Reukix](https://github.com/Reukix)，原则上可以启用会员配置，包含去除首页广告和播放页广告。支持 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)**，可以调整歌词等选项，模块在原版代码的基础上增加百度翻译服务，原则上启用百度翻译后可以支持所有语言歌词的翻译，并可更大程度上避免翻译失效的问题。同时提供 [Reukix](https://github.com/Reukix) 的原始版本，各版本的差异和有效性请自行测试
-> >
-> > **软件分流节点须同注册地保持一致，首次登录或软件更新后可能需要重启软件方可生效，极端情况下可能需要重新登录或重装**
-> >
-> > [![安装模块 本仓版本](https://img.shields.io/static/v1?label=安装模块&message=本仓版本&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/Spotify.sgmodule "一键安装本模块")
-> > [![安装模块 原始版本](https://img.shields.io/static/v1?label=安装模块&message=原始版本&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/Reukix/ukix/main/Script/Spotify.sgmodule "一键安装本模块")
-> 
 > **[YouTube 模块](https://raw.githubusercontent.com/iab0x00/ProxyRules/main/Rewrite/YouTubeNoAd.sgmodule)**
 > 
 > > 本模块由 [iab0x00](https://github.com/iab0x00) 维护，可去除软件内各类广告并提供画中画功能（可能需要关闭 YouTube 设置中的“自动播放下一个视频”功能），同时支持 YouTube Music 去广告。模块支持 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)**，安装后可点击模块进入编辑参数页面，可选是否屏蔽上传、Shorts、选段等按钮。需要注意，TV 版 YouTube 不支持解密，不可使用类似模块<br>
