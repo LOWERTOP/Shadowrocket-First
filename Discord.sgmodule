@@ -1,8 +1,9 @@
 #!name=🅳🅸🆂🅲🅾🆁🅳 Discord 自动翻译
 #!icon=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/refs/heads/main/img/Discord.png
-#!desc=调用 Google 翻译为 Discord 历史消息生成双语对照，支持自定义翻译条目数量、目标语言及对应旗帜；新消息可能需重新进入频道触发刷新
-#!arguments=翻译条目数量:50, 翻译目标语言:zh-CN
-#!arguments-desc=翻译条目数量：单次响应最多筛选的消息条数，默认 50，最大 1000。\n\n翻译目标语言：填写 Google 翻译支持的语言代码，默认 zh-CN（简体中文）。支持 zh-TW（台湾繁体）、zh-HK（香港繁体）、ja（日语）、ko（韩语）等。\n\n两个参数可以独立修改。
+#!desc=为 Discord 历史消息生成双语对照，内置五级翻译引擎自动回退（百度 API → Edge → 腾讯 TranSmart → Google GTX → Google Dict），支持语法占位符保护、消息级短缓存、15 分钟失败冷却及译文在前开关；新消息可能需重新进入频道触发刷新。
+#!category=功能增强
+#!arguments=翻译条目数量:50,翻译目标语言:zh-CN,百度翻译:false,翻译账户:自行申请并填写,翻译密钥:自行申请并填写,译文在前:"false"
+#!arguments-desc=翻译条目数量：单次响应最多筛选的消息条数，默认 50，最大 1000。\n\n翻译目标语言：填写翻译目标语言代码，默认 zh-CN（简体中文）。支持 zh-TW（台湾繁体）、zh-HK（香港繁体）、en（英语）、ja（日语）、ko（韩语）等。\n\n百度翻译：启用百度翻译（可选），开启后需填写翻译账户与翻译密钥。\n\n翻译账户：百度翻译开放平台的 APP ID。\n\n翻译密钥：百度翻译开放平台的密钥。\n\n译文在前：开启（true）后显示为“引用加粗译文在上、原文在下”；默认 false 为“原文在上、引用加粗译文在下”。切换后无需清缓存，重新加载消息即生效。
 #!author=LOWERTOP
 #!homepage=https://github.com/LOWERTOP/Shadowrocket-First
 
@@ -11,7 +12,7 @@ AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,discord.com)),REJECT
 AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,discordapp.com)),REJECT
 
 [Script]
-Discord-Local-Translate = type=http-response,pattern=^https://(discord|discordapp).com/api/v\d+/channels/\d+/messages,requires-body=1,max-size=524288,timeout=10,script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/discord_translate.js,argument={{{翻译条目数量}}}|{{{翻译目标语言}}}
+Discord-Local-Translate = type=http-response,pattern=^https://(discord|discordapp).com/api/v\d+/channels/\d+/messages,requires-body=1,max-size=524288,timeout=12,script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/discord_translate.js?v=2,argument={{{翻译条目数量}}}|{{{翻译目标语言}}}|{{{百度翻译}}}|{{{翻译账户}}}|{{{翻译密钥}}}|{{{译文在前}}}
 
 [MITM]
 hostname = %APPEND% discord.com, discordapp.com
