@@ -1,4 +1,4 @@
-#!name=🆈🅾🆄🆃🆄🅱🅴 双语字幕
+#!name=🆈🅾🆄🆃🆄🅱🅴 双语油管
 #!icon=https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/YouTube_01.png
 #!desc=拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退（百度 API -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict），支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。
 #!category=媒体增强
