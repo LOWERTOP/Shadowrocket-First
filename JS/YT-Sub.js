@@ -1,8 +1,95 @@
 /**
- * Shadowrocket YouTube timedtext 字幕翻译 v8
+ * Shadowrocket / Quantumult X YouTube timedtext 字幕翻译 v9
  * 五级自动回退：百度官方 API（选填） -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict
  * 特性：同语言自动跳过 / 15 分钟引擎冷却 / 最近 3 视频本地缓存 / 18 秒超时保底 / Google 错行拦截
  */
+
+(() => {
+// ================= Quantumult X / Shadowrocket 运行时兼容层 =================
+const _isQuanX = typeof $task !== "undefined";
+const _store = typeof $prefs !== "undefined"
+  ? {
+      read: (key) => $prefs.valueForKey(key),
+      write: (val, key) => $prefs.setValueForKey(String(val), key),
+    }
+  : typeof $persistentStore !== "undefined"
+  ? $persistentStore
+  : { read: () => null, write: () => false };
+
+function _parseStatus(raw) {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  const m = String(raw || "").match(/\b(\d{3})\b/);
+  return m ? Number(m[1]) : (Number(raw) || 0);
+}
+
+function _formatFetchError(err) {
+  let msg = err?.error || err?.message;
+  if (!msg) {
+    if (typeof err === "string") {
+      msg = err;
+    } else if (err != null) {
+      try {
+        msg = JSON.stringify(err);
+      } catch (_) {
+        try {
+          msg = String(err);
+        } catch (__) {
+          msg = "";
+        }
+      }
+    }
+  }
+  return String(msg || "").trim() || "fetch_error";
+}
+
+function _httpPost(opts, cb) {
+  if (_isQuanX) {
+    const timeoutSec = Number(opts.timeout) > 0 ? Number(opts.timeout) : 10;
+    const req = {
+      url: opts.url,
+      method: "POST",
+      headers: opts.headers || {},
+      opts: { timeout: timeoutSec },
+    };
+    if (opts.body !== undefined) req.body = opts.body;
+    let settled = false;
+    const finish = (err, resp, data) => {
+      if (settled) return;
+      settled = true;
+      cb(err, resp, data);
+    };
+    const timer = setTimeout(
+      () => finish("timeout", { status: 0, headers: {} }, ""),
+      timeoutSec * 1000
+    );
+    $task.fetch(req).then(
+      (resp) => {
+        clearTimeout(timer);
+        const rawStatus = resp?.statusCode != null && resp?.statusCode !== "" ? resp.statusCode : resp?.status;
+        finish(
+          null,
+          {
+            status: _parseStatus(rawStatus),
+            headers: resp?.headers || {},
+          },
+          resp?.body ?? ""
+        );
+      },
+      (err) => {
+        clearTimeout(timer);
+        finish(_formatFetchError(err), { status: 0, headers: {} }, "");
+      }
+    );
+    return;
+  }
+  $httpClient.post(opts, cb);
+}
+
+function requestTimeoutSec() {
+  const rem = TIME_BUDGET_MS - (Date.now() - START_TIME);
+  if (rem <= 500) return 1;
+  return Math.min(5, Math.max(1, Math.ceil(rem / 1000)));
+}
 
 const CACHE_KEY = "yt_sub_cache_v7";
 const COOLDOWN_KEY = "yt_sub_cooldown_v7";
@@ -176,7 +263,7 @@ function buildCacheId(url, srcLang) {
 
 function readCache(id) {
   try {
-    const list = JSON.parse($persistentStore.read(CACHE_KEY) || "[]");
+    const list = JSON.parse(_store.read(CACHE_KEY) || "[]");
     const hit = list.find((item) => item.id === id);
     return hit ? hit.body : null;
   } catch (_) {
@@ -187,17 +274,17 @@ function readCache(id) {
 function writeCache(id, body) {
   if (!body || body.length > 300000) return;
   try {
-    let list = JSON.parse($persistentStore.read(CACHE_KEY) || "[]");
+    let list = JSON.parse(_store.read(CACHE_KEY) || "[]");
     list = list.filter((item) => item.id !== id);
     list.unshift({ id, body });
     if (list.length > CACHE_MAX_ITEMS) list = list.slice(0, CACHE_MAX_ITEMS);
-    $persistentStore.write(JSON.stringify(list), CACHE_KEY);
+    _store.write(JSON.stringify(list), CACHE_KEY);
   } catch (_) {}
 }
 
 function readCooldownMap() {
   try {
-    const map = JSON.parse($persistentStore.read(COOLDOWN_KEY) || "{}");
+    const map = JSON.parse(_store.read(COOLDOWN_KEY) || "{}");
     const now = Date.now();
     let changed = false;
     Object.keys(map).forEach((k) => {
@@ -206,7 +293,7 @@ function readCooldownMap() {
         changed = true;
       }
     });
-    if (changed) $persistentStore.write(JSON.stringify(map), COOLDOWN_KEY);
+    if (changed) _store.write(JSON.stringify(map), COOLDOWN_KEY);
     return map;
   } catch (_) {
     return {};
@@ -217,7 +304,7 @@ function markCooldown(engineName) {
   try {
     const map = readCooldownMap();
     map[engineName] = Date.now() + COOLDOWN_MS;
-    $persistentStore.write(JSON.stringify(map), COOLDOWN_KEY);
+    _store.write(JSON.stringify(map), COOLDOWN_KEY);
   } catch (_) {}
 }
 
@@ -448,11 +535,12 @@ async function requestBaidu(texts, _srcLang, retried = false) {
     const body =
       `q=${encodeURIComponent(q)}&from=auto&to=${encodeURIComponent(to)}` +
       `&appid=${encodeURIComponent(BAIDU_CRED.appid)}&salt=${salt}&sign=${sign}`;
-    $httpClient.post(
+    _httpPost(
       {
         url: "https://fanyi-api.baidu.com/api/trans/vip/translate",
         headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
         body,
+        timeout: requestTimeoutSec(),
       },
       (err, resp, data) => {
         const status = resp?.status || 0;
@@ -519,7 +607,7 @@ function normalizeBaiduLang(lang) {
 function requestEdge(texts) {
   return new Promise((resolve) => {
     const to = encodeURIComponent(TARGET_LANG);
-    $httpClient.post(
+    _httpPost(
       {
         url: `https://edge.microsoft.com/translate/translatetext?from=&to=${to}&isEnterpriseClient=false`,
         headers: {
@@ -528,6 +616,7 @@ function requestEdge(texts) {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
         },
         body: JSON.stringify(texts),
+        timeout: requestTimeoutSec(),
       },
       (err, resp, data) => {
         const status = resp?.status || 0;
@@ -557,7 +646,7 @@ function requestTransmart(texts, srcLang) {
   return new Promise((resolve) => {
     const src = normalizeTransmartLang(srcLang) || "en";
     const dst = normalizeTransmartLang(TARGET_LANG) || "zh";
-    $httpClient.post(
+    _httpPost(
       {
         url: "https://transmart.qq.com/api/imt",
         headers: {
@@ -577,6 +666,7 @@ function requestTransmart(texts, srcLang) {
           source: { lang: src, text_list: texts },
           target: { lang: dst },
         }),
+        timeout: requestTimeoutSec(),
       },
       (err, resp, data) => {
         const status = resp?.status || 0;
@@ -612,7 +702,7 @@ function normalizeTransmartLang(lang) {
 // 引擎 4：Google GTX（带防错行校验）
 function requestGoogleGtx(texts) {
   return new Promise((resolve) => {
-    $httpClient.post(
+    _httpPost(
       {
         url: `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
           TARGET_LANG
@@ -623,6 +713,7 @@ function requestGoogleGtx(texts) {
             "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
         },
         body: `q=${encodeURIComponent(texts.join("\n"))}`,
+        timeout: requestTimeoutSec(),
       },
       (err, resp, data) => {
         const status = resp?.status || 0;
@@ -648,7 +739,7 @@ function requestGoogleGtx(texts) {
 // 引擎 5：Google Dict（带防错行校验）
 function requestGoogleDict(texts) {
   return new Promise((resolve) => {
-    $httpClient.post(
+    _httpPost(
       {
         url: `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(
           TARGET_LANG
@@ -659,6 +750,7 @@ function requestGoogleDict(texts) {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         },
         body: `q=${encodeURIComponent(texts.join("\n"))}`,
+        timeout: requestTimeoutSec(),
       },
       (err, resp, data) => {
         const status = resp?.status || 0;
@@ -834,3 +926,4 @@ function md5(str) {
   });
   return out;
 }
+})();

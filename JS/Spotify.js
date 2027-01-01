@@ -16758,6 +16758,102 @@ function processMapObj(accountAttributesMapObj, assignedValuesMapObj) {
   modifyAttributes(accountAttributesMapObj);
 }
 
+  // ================= Quantumult X / Shadowrocket runtime helpers =================
+  const _isQuanX = typeof $task !== "undefined";
+  const _store = typeof $prefs !== "undefined"
+    ? { read: key => $prefs.valueForKey(key), write: (val, key) => $prefs.setValueForKey(String(val), key) }
+    : typeof $persistentStore !== "undefined"
+    ? $persistentStore
+    : { read: () => null, write: () => false };
+  function _parseStatus(raw) {
+    if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+    const m = String(raw || "").match(/\b(\d{3})\b/);
+    return m ? Number(m[1]) : (Number(raw) || 0);
+  }
+  function _getResponseStatus() {
+    const raw = $response.statusCode != null && $response.statusCode !== ""
+      ? $response.statusCode
+      : $response.status;
+    return _parseStatus(raw);
+  }
+  function utf8(value) {
+    const out = [];
+    for (const character of String(value)) {
+      let c = character.codePointAt(0);
+      if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd;
+      if (c < 128) out.push(c);
+      else if (c < 2048) out.push(192 | c >> 6, 128 | c & 63);
+      else if (c < 65536) out.push(224 | c >> 12, 128 | c >> 6 & 63, 128 | c & 63);
+      else out.push(240 | c >> 18, 128 | c >> 12 & 63, 128 | c >> 6 & 63, 128 | c & 63);
+    }
+    return new Uint8Array(out);
+  }
+  function bytes(value) {
+    if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    if (value instanceof ArrayBuffer) return new Uint8Array(value);
+    if (Array.isArray(value)) return new Uint8Array(value);
+    if (typeof value === "string") return utf8(value);
+    throw new Error("unsupported body");
+  }
+  function _getResponseBytes() {
+    if (_isQuanX && $response.bodyBytes != null && $response.bodyBytes.byteLength > 0) {
+      return bytes($response.bodyBytes);
+    }
+    return $response.body === undefined || $response.body === null
+      ? new Uint8Array()
+      : bytes($response.body);
+  }
+  function _toArrayBuffer(value) {
+    const b = bytes(value);
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  }
+  function _binaryBodyPayload(value) {
+    return _isQuanX ? { bodyBytes: _toArrayBuffer(value) } : { body: value };
+  }
+  function _formatFetchError(err) {
+    let msg = err?.error || err?.message;
+    if (!msg) {
+      if (typeof err === "string") {
+        msg = err;
+      } else if (err != null) {
+        try {
+          msg = JSON.stringify(err);
+        } catch (_) {
+          try {
+            msg = String(err);
+          } catch (__) {
+            msg = "";
+          }
+        }
+      }
+    }
+    return String(msg || "").trim() || "fetch_error";
+  }
+  function _httpRequest(method, opts, cb) {
+    if (_isQuanX) {
+      const timeoutSec = Math.max(1, Number(opts.timeout) || 4);
+      const req = { url: opts.url, method, headers: opts.headers || {}, opts: { timeout: timeoutSec } };
+      if (method === "POST" && opts.body !== undefined) req.body = opts.body;
+      let settled = false;
+      const finish = (err, resp, data) => { if (settled) return; settled = true; cb(err, resp, data); };
+      const timer = setTimeout(() => finish(new Error("timeout"), { status: 0, headers: {} }, ""), timeoutSec * 1000);
+      $task.fetch(req).then(
+        resp => {
+          clearTimeout(timer);
+          const rawStatus = resp?.statusCode != null && resp?.statusCode !== "" ? resp.statusCode : resp?.status;
+          finish(null, { status: _parseStatus(rawStatus), headers: resp?.headers || {} }, resp?.body ?? "");
+        },
+        err => {
+          clearTimeout(timer);
+          finish(new Error(_formatFetchError(err)), { status: 0, headers: {} }, "");
+        }
+      );
+      return;
+    }
+    if (method === "POST") $httpClient.post(opts, cb);
+    else $httpClient.get(opts, cb);
+  }
+
   // ================= home: remove brand-ad sections =================
   function runHome() {
   function readVarint(bytes, offset, end) {
@@ -16847,26 +16943,17 @@ function processMapObj(accountAttributesMapObj, assignedValuesMapObj) {
 
   let output;
   try {
-    if ($response.status !== undefined && Number($response.status) !== 200) {
+    const status = _getResponseStatus();
+    if (status !== 0 && status !== 200) {
       throw new Error("non-success response");
     }
-    const body = $response.body;
-    let bytes;
-    if (ArrayBuffer.isView(body)) {
-      bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
-    } else if (body instanceof ArrayBuffer) {
-      bytes = new Uint8Array(body);
-    } else if (Array.isArray(body)) {
-      bytes = new Uint8Array(body);
-    } else {
-      throw new Error("unsupported body");
-    }
+    const rawBytes = _getResponseBytes();
 
     let removed = 0;
-    const parts = fields(bytes).map((field) => {
-      const original = bytes.subarray(field.start, field.end);
+    const parts = fields(rawBytes).map((field) => {
+      const original = rawBytes.subarray(field.start, field.end);
       if (field.number !== 1 || field.wire !== 2) return original;
-      const sections = bytes.subarray(field.dataStart, field.end);
+      const sections = rawBytes.subarray(field.dataStart, field.end);
       let changed = false;
       const kept = [];
       for (const section of fields(sections)) {
@@ -16880,7 +16967,7 @@ function processMapObj(accountAttributesMapObj, assignedValuesMapObj) {
       }
       if (!changed) return original;
       const payload = concat(kept);
-      return concat([bytes.subarray(field.start, field.tagEnd), encodeLength(payload.length), payload]);
+      return concat([rawBytes.subarray(field.start, field.tagEnd), encodeLength(payload.length), payload]);
     });
     if (removed) {
       output = concat(parts);
@@ -16889,19 +16976,33 @@ function processMapObj(accountAttributesMapObj, assignedValuesMapObj) {
   } catch (_) {
     console.log("Spotify Home: unrecognized response, passed through");
   }
-  $done(output ? { body: output } : {});
+  $done(output ? _binaryBodyPayload(output) : {});
   }
 
   // ================= search: remove search ads =================
   function runSearch() {
-let body = $response.body;
+if (_getResponseStatus() !== 200) {
+    $done({});
+    return;
+}
+let body;
+try {
+    body = _getResponseBytes();
+} catch (_) {
+    $done({});
+    return;
+}
+if (!body.length) {
+    $done({});
+    return;
+}
 
 function readVarint(buffer, offset) {
     let result = 0;
     let shift = 0;
     let pos = offset;
 
-    while (true) {
+    while (pos < buffer.length) {
         const byte = buffer[pos];
         const value = byte & 0x7F;
         result |= value << shift;
@@ -16920,7 +17021,8 @@ function readVarint(buffer, offset) {
 }
 
 function parseField6(buffer) {
-    for (let i = 0; i < MAX; i++) {
+    const limit = Math.min(MAX, buffer.length);
+    for (let i = 0; i < limit; i++) {
         if (buffer[i] === 0x32) {
 
             const { value, length } = readVarint(buffer, i + 1);
@@ -16947,8 +17049,8 @@ function parseField6(buffer) {
 }
 
 let MAX = 666;
-parseField6(body);
-$done({ body });
+const modified = parseField6(body);
+$done(modified ? _binaryBodyPayload(body) : {});
   }
 
   // ================= lyrics: lyrics + translation (fixed + Baidu) =================
@@ -17031,24 +17133,6 @@ $done({ body });
   const url = String($request.url || "");
   const deadline = now() + (/\/scrollsita\//.test(url) ? 6000 : 18000);
 
-  function bytes(value) {
-    if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-    if (value instanceof ArrayBuffer) return new Uint8Array(value);
-    if (typeof value === "string") return utf8(value);
-    throw new Error("unsupported body");
-  }
-  function utf8(value) {
-    const out = [];
-    for (const character of String(value)) {
-      let c = character.codePointAt(0);
-      if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd;
-      if (c < 128) out.push(c);
-      else if (c < 2048) out.push(192 | c >> 6, 128 | c & 63);
-      else if (c < 65536) out.push(224 | c >> 12, 128 | c >> 6 & 63, 128 | c & 63);
-      else out.push(240 | c >> 18, 128 | c >> 12 & 63, 128 | c >> 6 & 63, 128 | c & 63);
-    }
-    return new Uint8Array(out);
-  }
   // Pure-JS MD5 (UTF-8 byte input -> lowercase hex). The script runtime has no
   // platform crypto, and Baidu Translate signs requests with MD5(appid+q+salt+key).
   function md5Hex(bytes) {
@@ -17178,7 +17262,7 @@ $done({ body });
   }
   function cache() {
     try {
-      const value = JSON.parse($persistentStore.read(KEY) || "{}");
+      const value = JSON.parse(_store.read(KEY) || "{}");
       return value.version === 4 && value.tracks && typeof value.tracks === "object" ? value : { version: 4, tracks: {}, cooldowns: {} };
     } catch (_) { return { version: 3, tracks: {}, cooldowns: {} }; }
   }
@@ -17197,7 +17281,7 @@ $done({ body });
         size += JSON.stringify(value.tracks[id]).length;
         if (i >= 40 || size > 500000) delete value.tracks[id];
       }
-      $persistentStore.write(JSON.stringify(value), KEY);
+      _store.write(JSON.stringify(value), KEY);
     } catch (_) { console.log("Spotify lyrics: cache write skipped"); }
   }
   function isCooling(vendor) {
@@ -17243,8 +17327,8 @@ $done({ body });
       const headers = { "User-Agent": "UKIX-Spotify-Lyrics/1.0 (https://github.com/Reukix/ukix)", Accept: "application/json,text/html" };
       if (vendor === "netease") headers.Referer = "https://music.163.com/";
       // Construct fresh headers: never forward Spotify tokens, cookies or device IDs.
-      $httpClient.get({ url: address, headers, timeout: Math.max(1, Math.min(4, Math.floor((deadline - now()) / 1000))), "auto-cookie": false }, (error, response, body) => {
-        const status = Number(response?.status || response?.statusCode) || 0;
+      _httpRequest("GET", { url: address, headers, timeout: Math.max(1, Math.min(4, Math.floor((deadline - now()) / 1000))), "auto-cookie": false }, (error, response, body) => {
+        const status = _parseStatus(response?.statusCode != null && response?.statusCode !== "" ? response.statusCode : response?.status);
         if (error || !response || status !== 200) {
           handleHttpFailure(vendor, error, response, status);
           return reject(new Error("lookup unavailable"));
@@ -17270,12 +17354,12 @@ $done({ body });
         Accept: "application/json",
         ...extraHeaders,
       };
-      $httpClient.post({
+      _httpRequest("POST", {
         url: address,
         headers,
         body, timeout: Math.max(1, Math.min(4, Math.floor((deadline - now()) / 1000))), "auto-cookie": false
       }, (error, response, data) => {
-        const status = Number(response?.status || response?.statusCode) || 0;
+        const status = _parseStatus(response?.statusCode != null && response?.statusCode !== "" ? response.statusCode : response?.status);
         if (error || !response || status !== 200) {
           handleHttpFailure(vendor, error, response, status);
           return reject(new Error("lookup unavailable"));
@@ -18108,6 +18192,17 @@ $done({ body });
     for (const key of Object.keys(headers)) if (["content-length", "content-encoding", "transfer-encoding", "content-type", "cache-control", "etag"].includes(key.toLowerCase())) delete headers[key];
     headers["Content-Type"] = format === "json" ? "application/json; charset=utf-8" : "application/x-protobuf";
     headers["Cache-Control"] = "private, no-store";
+    if (_isQuanX) {
+      const reason = status === 200 ? "OK" : status === 404 ? "Not Found" : "Status";
+      const statusLine = `HTTP/1.1 ${status} ${reason}`;
+      if (format === "json") {
+        return { status: statusLine, headers, body: typeof body === "string" ? body : text(bytes(body)) };
+      }
+      return { status: statusLine, headers, bodyBytes: _toArrayBuffer(body) };
+    }
+    if (format === "json" && typeof body === "string") {
+      return { status, headers, body: utf8(body) };
+    }
     return { status, headers, body };
   }
   async function lyrics(input, status, id) {
@@ -18179,7 +18274,7 @@ $done({ body });
           for (let i = 0; i < (document.lyrics.lines || []).length; i++) {
             if (native.lines[i]) document.lyrics.lines[i].words = native.lines[i].words;
           }
-          return response(utf8(JSON.stringify(document)), 200, format);
+          return response(JSON.stringify(document), 200, format);
         } else if (native.list) {
           let li = 0;
           for (const f of native.list) {
@@ -18204,7 +18299,7 @@ $done({ body });
         // Simplified above, return the converted document instead of
         // passing the original Traditional response through unchanged.
         if (!SIMPLIFIED_TARGET) return {};
-        if (format === "json") return response(utf8(JSON.stringify(document)), 200, format);
+        if (format === "json") return response(JSON.stringify(document), 200, format);
         const payload = join([...native.list.filter(f => !(f.number === 8 && f.wire === 0)).map(f => f.raw), scalar(8, Number(native.alternatives.length > 0))]);
         return response(join(native.top.map(f => f === native.lyric ? blob(1, payload) : f.raw)), 200, format);
       }
@@ -18254,7 +18349,7 @@ $done({ body });
       const extra = { language: SIMPLIFIED_TARGET ? "zh-Hans" : target, lines: translated.map((words, i) => ({ start: native.lines[i]?.start || 0, words: lineText(words) || origNativeWords[i] || "" })) };
       if (format === "json") {
         document.lyrics.alternatives = [...native.alternatives, { language: extra.language, lines: extra.lines.map(line => ({ startTimeMs: String(line.start), words: line.words, syllables: [], endTimeMs: "0" })) }]; document.lyrics.showTranslation = true;
-        return response(utf8(JSON.stringify(document)), 200, format);
+        return response(JSON.stringify(document), 200, format);
       }
       const payload = join([...native.list.filter(f => !(f.number === 8 && f.wire === 0)).map(f => f.raw), scalar(8, 1), alternative(extra)]);
       return response(join(native.top.map(f => f === native.lyric ? blob(1, payload) : f.raw)), 200, format);
@@ -18292,19 +18387,19 @@ $done({ body });
         }
       }
     }
-    if (format === "json") return response(utf8(JSON.stringify({ lyrics: {
+    if (format === "json") return response(JSON.stringify({ lyrics: {
       syncType: ["UNSYNCED", "LINE_SYNCED", "SYLLABLE_SYNCED"][output.sync],
       lines: output.lines.map(line => ({ startTimeMs: String(line.start), words: line.words, syllables: line.syllables || [], endTimeMs: String(line.end || 0) })),
       provider: output.provider, providerLyricsId: output.providerId, providerDisplayName: output.provider, alternatives: output.alternatives, showTranslation: output.alternatives.length > 0,
-    }, colors: { background: -16777216, text: -1, highlightText: -1 }, hasVocalRemoval: false })), 200, format);
+    }, colors: { background: -16777216, text: -1, highlightText: -1 }, hasVocalRemoval: false }), 200, format);
     const colors = join([int32(1, -16777216), int32(2, -1), int32(3, -1)]);
     return response(join([blob(1, encodeLyrics(output)), blob(2, colors), scalar(3, 0)]), 200, format);
   }
   (async () => {
     try {
       if (!/^https:\/\/(?:[A-Za-z0-9-]+-)?spclient(?:\.wg)?\.spotify\.com(?::443)?\//.test(url)) return $done({});
-      const status = Number($response.status || $response.statusCode);
-      const input = $response.body === undefined ? new Uint8Array() : bytes($response.body);
+      const status = _getResponseStatus();
+      const input = _getResponseBytes();
       const id = /\/color-lyrics\/v2\/track\/([A-Za-z0-9]{22})(?:\/image\/[^/?#]+)?\/?(?:[?#]|$)/.exec(url)?.[1];
       if (enabled && id && (status === 200 || status === 404) && $request.method === "GET") return $done(await lyrics(input, status, id));
       if (status !== 200) return $done({});
@@ -18323,33 +18418,19 @@ $done({ body });
 
   // ================= proto entry =================
   function runProto() {
-const resStatus = Number($response.status || $response.statusCode);
+const resStatus = _getResponseStatus();
 if (resStatus !== 200) {
   console.log(`spotify-proto: response status ${resStatus}, passthrough`);
   $done({});
 } else {
   try {
-    const isQuanX = typeof $task !== "undefined";
-    const binaryBody = isQuanX
-      ? new Uint8Array($response.bodyBytes)
-      : $response.body;
+    const binaryBody = _getResponseBytes();
     const body = patchSpotifyConfiguration(
       $request.url,
       $request.method,
       binaryBody,
     );
-    if (!body) {
-      $done({});
-    } else if (isQuanX) {
-      $done({
-        bodyBytes: body.buffer.slice(
-          body.byteOffset,
-          body.byteOffset + body.byteLength,
-        ),
-      });
-    } else {
-      $done({ body });
-    }
+    $done(body ? _binaryBodyPayload(body) : {});
   } catch (error) {
     console.log(`spotify-proto: ${error.message || error}, passthrough`);
     $done({});

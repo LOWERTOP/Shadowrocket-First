@@ -1,4 +1,84 @@
 (() => {
+  // ================= Quantumult X / Shadowrocket 运行时兼容层 =================
+  const _isQuanX = typeof $task !== "undefined";
+  const _store = typeof $prefs !== "undefined"
+    ? {
+        read: (key) => $prefs.valueForKey(key),
+        write: (val, key) => $prefs.setValueForKey(String(val), key),
+      }
+    : typeof $persistentStore !== "undefined"
+    ? $persistentStore
+    : { read: () => null, write: () => false };
+
+  function _parseStatus(raw) {
+    if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+    const m = String(raw || "").match(/\b(\d{3})\b/);
+    return m ? Number(m[1]) : (Number(raw) || 0);
+  }
+
+  function _formatFetchError(err) {
+    let msg = err?.error || err?.message;
+    if (!msg) {
+      if (typeof err === "string") {
+        msg = err;
+      } else if (err != null) {
+        try {
+          msg = JSON.stringify(err);
+        } catch (_) {
+          try {
+            msg = String(err);
+          } catch (__) {
+            msg = "";
+          }
+        }
+      }
+    }
+    return String(msg || "").trim() || "fetch_error";
+  }
+
+  function _httpPost(opts, cb) {
+    if (_isQuanX) {
+      const timeoutSec = Number(opts.timeout) > 0 ? Number(opts.timeout) : 10;
+      const req = {
+        url: opts.url,
+        method: "POST",
+        headers: opts.headers || {},
+        opts: { timeout: timeoutSec },
+      };
+      if (opts.body !== undefined) req.body = opts.body;
+      let settled = false;
+      const finish = (err, resp, data) => {
+        if (settled) return;
+        settled = true;
+        cb(err, resp, data);
+      };
+      const timer = setTimeout(
+        () => finish("timeout", { status: 0, headers: {} }, ""),
+        timeoutSec * 1000
+      );
+      $task.fetch(req).then(
+        (resp) => {
+          clearTimeout(timer);
+          const rawStatus = resp?.statusCode != null && resp?.statusCode !== "" ? resp.statusCode : resp?.status;
+          finish(
+            null,
+            {
+              status: _parseStatus(rawStatus),
+              headers: resp?.headers || {},
+            },
+            resp?.body ?? ""
+          );
+        },
+        (err) => {
+          clearTimeout(timer);
+          finish(_formatFetchError(err), { status: 0, headers: {} }, "");
+        }
+      );
+      return;
+    }
+    $httpClient.post(opts, cb);
+  }
+
   const START_TIME = Date.now();
   const TIME_BUDGET_MS = 9500;
   const DEFAULT_TRANSLATE_COUNT = 50;
@@ -131,7 +211,7 @@
   // ================= 持久化冷却与消息级缓存 =================
   function readStoreJson(key, fallback) {
     try {
-      const raw = $persistentStore.read(key);
+      const raw = _store.read(key);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw);
       return parsed && typeof parsed === "object" ? parsed : fallback;
@@ -142,7 +222,7 @@
 
   function writeStoreJson(key, val) {
     try {
-      $persistentStore.write(JSON.stringify(val), key);
+      _store.write(JSON.stringify(val), key);
     } catch (_) {}
   }
 
@@ -341,7 +421,7 @@
       `&appid=${encodeURIComponent(BAIDU_CRED.appid)}&salt=${salt}&sign=${sign}`;
 
     const res = await new Promise((resolve) => {
-      $httpClient.post(
+      _httpPost(
         {
           url: "https://fanyi-api.baidu.com/api/trans/vip/translate",
           headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
@@ -383,7 +463,7 @@
   function requestEdge(texts) {
     return new Promise((resolve) => {
       const to = encodeURIComponent(TARGET_LANGUAGE);
-      $httpClient.post(
+      _httpPost(
         {
           url: `https://edge.microsoft.com/translate/translatetext?from=&to=${to}&isEnterpriseClient=false`,
           headers: {
@@ -422,7 +502,7 @@
     return new Promise((resolve) => {
       const src = detectTransmartSrcLang(texts);
       const dst = normalizeTransmartLang(TARGET_LANGUAGE);
-      $httpClient.post(
+      _httpPost(
         {
           url: "https://transmart.qq.com/api/imt",
           headers: {
@@ -471,7 +551,7 @@
   // 4) Google GTX (POST + 行数校验)
   function requestGoogleGtx(texts) {
     return new Promise((resolve) => {
-      $httpClient.post(
+      _httpPost(
         {
           url: `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
             TARGET_LANGUAGE
@@ -512,7 +592,7 @@
   // 5) Google Dict (POST + 行数校验)
   function requestGoogleDict(texts) {
     return new Promise((resolve) => {
-      $httpClient.post(
+      _httpPost(
         {
           url: `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(
             TARGET_LANGUAGE
