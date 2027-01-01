@@ -1,9 +1,9 @@
 #!name=🆈🅾🆄🆃🆄🅱🅴 双语油管
 #!icon=https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/YouTube_01.png
-#!desc=拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退（百度API -> Edge -> 腾讯TranSmart -> Google GTX -> Google Dict），支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。可选开启去广告与界面净化（默认关闭），去广告部分源自 Maasea/sgmodule（锁定 2ead6ff 稳定版以规避 CF Worker 播放异常）并补充新版中插广告接口拦截（Issue #110）。
+#!desc=拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退，支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。可选开启去广告与界面净化（默认关闭），去广告部分来自 Maasea 2ead6ff 版本以规避 CF Worker 播放异常，并补充新接口拦截（Issue #110）。
 #!category=媒体增强
-#!arguments=翻译模式:top,目标语言:zh-Hans,百度翻译:false,翻译账户:自行申请并填写,翻译密钥:自行申请并填写,移除广告:false,屏蔽上传:true,屏蔽选段:true,屏蔽短片:false,调试日志:false
-#!arguments-desc=翻译模式：trans（仅译文）、top（译文在上）、bottom（原文在上，兼容 bilingual）\n目标语言：目标语言代码（zh-Hans=简中，zh-Hant=繁中，en=英文，ja=日文，ko=韩文）\n百度翻译：启用百度翻译（可选），开启后需填写账户与密钥\n翻译账户：百度翻译开放平台的 APP ID\n翻译密钥：百度翻译开放平台的密钥\n移除广告：true 开启去广告、后台播放与下方界面净化，false 关闭（默认关闭）\n屏蔽上传：隐藏底部上传按钮（true/false，需开启移除广告）\n屏蔽选段：隐藏选段按钮（true/false，需开启移除广告）\n屏蔽短片：隐藏 Shorts 按钮（true/false，需开启移除广告）\n调试日志：true 开启，false 关闭（同时控制字幕与去广告脚本日志）\n去广告来源：https://github.com/Maasea/sgmodule（锁定 2ead6ff 稳定版，补充 Issue #110 中插广告拦截）
+#!arguments=翻译模式:top,目标语言:zh-Hans,百度翻译:false,翻译账户:自行申请并填写,翻译密钥:自行申请并填写,移除广告:false,屏蔽上传:true,屏蔽选段:true,屏蔽短片:true,调试日志:false
+#!arguments-desc=翻译模式：trans（仅译文）、top（译文在上）、bottom（原文在上，兼容 bilingual）\n目标语言：目标语言代码（zh-Hans=简中，zh-Hant=繁中，ja=日文，ko=韩文）\n百度翻译：启用百度翻译（可选），开启后需填写账户与密钥\n翻译账户：百度翻译开放平台的 APP ID\n翻译密钥：百度翻译开放平台的密钥\n移除广告：默认关闭，开启后支持去广告、后台播放与下方界面净化\n屏蔽上传：隐藏底部上传按钮，需开启移除广告\n屏蔽选段：隐藏选段按钮，需开启移除广告\n屏蔽短片：隐藏 Shorts 按钮，需开启移除广告\n调试日志：同时控制字幕与去广告脚本日志\n去广告来源：Maasea 2ead6ff 版本
 #!author=LOWERTOP
 #!homepage=https://github.com/LOWERTOP/Shadowrocket-First
 
