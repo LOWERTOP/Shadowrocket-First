@@ -1,18 +1,30 @@
 #!name=🆈🅾🆄🆃🆄🅱🅴 双语油管
 #!icon=https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/YouTube_01.png
-#!desc=拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退（百度 API -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict），支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。
+#!desc=拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退（百度API -> Edge -> 腾讯TranSmart -> Google GTX -> Google Dict），支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。可选开启去广告与界面净化（默认关闭），去广告部分源自 Maasea/sgmodule（锁定 2ead6ff 稳定版以规避 CF Worker 播放异常）并补充新版中插广告接口拦截（Issue #110）。
 #!category=媒体增强
-#!arguments=翻译模式:top,目标语言:zh-Hans,百度翻译:false,翻译账户:自行申请并填写,翻译密钥:自行申请并填写,调试日志:false
-#!arguments-desc=翻译模式：trans（仅译文）、top（译文在上）、bottom（原文在上，兼容 bilingual）\n目标语言：目标语言代码（zh-Hans=简中，zh-Hant=繁中，en=英文，ja=日文，ko=韩文）\n百度翻译：启用百度翻译（可选），开启后需填写翻译账户与翻译密钥\n翻译账户：百度翻译开放平台的 APP ID\n翻译密钥：百度翻译开放平台的密钥\n调试日志：true 开启详细日志，false 仅输出关键信息与报错
+#!arguments=翻译模式:top,目标语言:zh-Hans,百度翻译:false,翻译账户:自行申请并填写,翻译密钥:自行申请并填写,移除广告:false,屏蔽上传:true,屏蔽选段:true,屏蔽短片:false,调试日志:false
+#!arguments-desc=翻译模式：trans（仅译文）、top（译文在上）、bottom（原文在上，兼容 bilingual）\n目标语言：目标语言代码（zh-Hans=简中，zh-Hant=繁中，en=英文，ja=日文，ko=韩文）\n百度翻译：启用百度翻译（可选），开启后需填写账户与密钥\n翻译账户：百度翻译开放平台的 APP ID\n翻译密钥：百度翻译开放平台的密钥\n移除广告：true 开启去广告、后台播放与下方界面净化，false 关闭（默认关闭）\n屏蔽上传：隐藏底部上传按钮（true/false，需开启移除广告）\n屏蔽选段：隐藏选段按钮（true/false，需开启移除广告）\n屏蔽短片：隐藏 Shorts 按钮（true/false，需开启移除广告）\n调试日志：true 开启，false 关闭（同时控制字幕与去广告脚本日志）\n去广告来源：https://github.com/Maasea/sgmodule（锁定 2ead6ff 稳定版，补充 Issue #110 中插广告拦截）
 #!author=LOWERTOP
 #!homepage=https://github.com/LOWERTOP/Shadowrocket-First
 
 [Rule]
 AND,((DOMAIN-SUFFIX,youtube.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
 AND,((DOMAIN,youtubei.googleapis.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
+AND,((DOMAIN-SUFFIX,googlevideo.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP
+
+[URL Rewrite]
+# 仅在 移除广告=true 时激活（false 展开为 ^h[false]tps，语法合法且永不命中）
+^h[{{{移除广告}}}]tps?:\/\/[\w-]+\.googlevideo\.com\/initplayback - reject
+^h[{{{移除广告}}}]tps:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/player\/ad_break(\?.*)?$ - reject-200
+^h[{{{移除广告}}}]tps:\/\/(www|m)\.youtube\.com\/(pagead\/|api\/stats\/ads) - reject-200
 
 [Script]
+# YouTube 双语字幕（自研五级引擎，始终启用）
 YT-Sub-Google = type=http-response,pattern=^https:\/\/(www\.youtube\.com|m\.youtube\.com|youtubei\.googleapis\.com)\/api\/timedtext(?!.*tlang=),requires-body=1,max-size=5242880,timeout=25,argument=mode={{{翻译模式}}}&lang={{{目标语言}}}&baiduEnabled={{{百度翻译}}}&baiduAppId={{{翻译账户}}}&baiduKey={{{翻译密钥}}}&debug={{{调试日志}}},script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/YT-Sub.js?v=9
 
+# YouTube 去广告与界面净化（来源：Maasea/sgmodule@2ead6ff，默认关闭，开启 移除广告 后激活）
+youtube.response = type=http-response,pattern=^h[{{{移除广告}}}]tps:\/\/youtubei\.googleapis\.com\/(youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config))(\?(.*))?$,requires-body=1,max-size=-1,binary-body-mode=1,enable={{{移除广告}}},script-path=https://raw.githubusercontent.com/Maasea/sgmodule/2ead6ff/Script/Youtube/youtube.response.js,argument="{"captionLang":"off","lyricLang":"off","blockUpload":{{{屏蔽上传}}},"blockImmersive":{{{屏蔽选段}}},"blockShorts":{{{屏蔽短片}}},"debug":{{{调试日志}}}}"
+youtube.request.log = type=http-request,pattern=^h[{{{移除广告}}}]tps:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/log_event,requires-body=1,max-size=-1,binary-body-mode=1,enable={{{移除广告}}},script-path=https://raw.githubusercontent.com/Maasea/sgmodule/2ead6ff/Script/Youtube/youtube.request.js
+
 [MITM]
-hostname = %APPEND% www.youtube.com, m.youtube.com, youtubei.googleapis.com
+hostname = %APPEND% www.youtube.com, m.youtube.com, youtubei.googleapis.com, *.googlevideo.com
