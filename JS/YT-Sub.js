@@ -1,5 +1,5 @@
 /**
- * Shadowrocket / Quantumult X YouTube timedtext 字幕翻译 v9
+ * Shadowrocket / Quantumult X YouTube timedtext 字幕翻译 v10
  * 五级自动回退：百度官方 API（选填） -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict
  * 特性：同语言自动跳过 / 15 分钟引擎冷却 / 最近 3 视频本地缓存 / 18 秒超时保底 / Google 错行拦截
  */
@@ -98,7 +98,19 @@ const COOLDOWN_MS = 15 * 60 * 1000;
 const TIME_BUDGET_MS = 18000;
 const START_TIME = Date.now();
 
-const ARGS = parseArguments(typeof $argument !== "undefined" ? $argument : "");
+const rawArg = typeof $argument === "string" ? $argument.trim() : "";
+let argStr = rawArg;
+if (
+  !argStr &&
+  _isQuanX &&
+  typeof $environment !== "undefined" &&
+  $environment &&
+  typeof $environment.sourcePath === "string"
+) {
+  const hashIdx = $environment.sourcePath.indexOf("#");
+  if (hashIdx >= 0) argStr = $environment.sourcePath.slice(hashIdx + 1);
+}
+const ARGS = parseArguments(argStr);
 const MODE = normalizeMode(ARGS.mode);
 const TARGET_LANG = ARGS.lang || "zh-Hans";
 const DEBUG = parseBool(ARGS.debug, false);

@@ -17113,7 +17113,19 @@ $done(modified ? _binaryBodyPayload(body) : {});
   const now = () => Date.now();
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const args = {};
-  for (const part of String(typeof $argument === "string" ? $argument : "").split("&")) {
+  const rawArg = typeof $argument === "string" ? $argument.trim() : "";
+  let argStr = rawArg;
+  if (
+    !argStr &&
+    _isQuanX &&
+    typeof $environment !== "undefined" &&
+    $environment &&
+    typeof $environment.sourcePath === "string"
+  ) {
+    const hashIdx = $environment.sourcePath.indexOf("#");
+    if (hashIdx >= 0) argStr = $environment.sourcePath.slice(hashIdx + 1);
+  }
+  for (const part of argStr.split("&")) {
     const at = part.indexOf("=");
     if (at < 1) continue;
     try { args[part.slice(0, at)] = decodeURIComponent(part.slice(at + 1)).replace(/^"|"$/g, ""); } catch (_) { /* Keep defaults. */ }

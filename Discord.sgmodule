@@ -12,7 +12,7 @@ AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,discord.com)),REJECT
 AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,discordapp.com)),REJECT
 
 [Script]
-Discord-Local-Translate = type=http-response,pattern=^https://(discord|discordapp).com/api/v\d+/channels/\d+/messages,requires-body=1,max-size=524288,timeout=12,script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/discord_translate.js?v=3,argument={{{翻译数量}}}|{{{目标语言}}}|{{{百度翻译}}}|{{{翻译账户}}}|{{{翻译密钥}}}|{{{译文在前}}}
+Discord-Local-Translate = type=http-response,pattern=^https://(discord|discordapp).com/api/v\d+/channels/\d+/messages,requires-body=1,max-size=524288,timeout=12,script-path=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/JS/discord_translate.js?v=4,argument={{{翻译数量}}}|{{{目标语言}}}|{{{百度翻译}}}|{{{翻译账户}}}|{{{翻译密钥}}}|{{{译文在前}}}
 
 [MITM]
 hostname = %APPEND% discord.com, discordapp.com

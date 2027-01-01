@@ -135,7 +135,36 @@
   }
 
   // 读取模块参数：翻译条目数量|翻译目标语言|百度翻译|翻译账户|翻译密钥|译文在前（兼容仅传前 2 项的老格式）
-  const rawArgs = typeof $argument === "string" ? $argument.split("|") : [];
+  const rawArg = typeof $argument === "string" ? $argument.trim() : "";
+  let rawArgs = [];
+  if (rawArg) {
+    rawArgs = rawArg.split("|");
+  } else if (
+    _isQuanX &&
+    typeof $environment !== "undefined" &&
+    $environment &&
+    typeof $environment.sourcePath === "string"
+  ) {
+    const hashIdx = $environment.sourcePath.indexOf("#");
+    if (hashIdx >= 0) {
+      let frag = $environment.sourcePath.slice(hashIdx + 1);
+      let decodedWhole = false;
+      if (!frag.includes("|") && /%7c/i.test(frag)) {
+        try {
+          frag = decodeURIComponent(frag);
+          decodedWhole = true;
+        } catch (_) {}
+      }
+      rawArgs = frag.split("|").map((s) => {
+        if (decodedWhole) return s;
+        try {
+          return decodeURIComponent(s);
+        } catch (_) {
+          return s;
+        }
+      });
+    }
+  }
   const parsedCount = Number(stripQuotes(rawArgs[0]));
   const MAX_TRANSLATE_COUNT =
     Number.isInteger(parsedCount) && parsedCount > 0
