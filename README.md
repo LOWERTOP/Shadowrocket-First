@@ -47,7 +47,7 @@
 
 ### [YouTube 双语字幕](#youtube-双语字幕)
 
-> 拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退（百度 API -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict），支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。模块默认使用简体中文译文在上的双语模式，支持在 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)** 内自定义 **仅译文/译文在上/译文在下** 模式及支持填写标准的 Google 语言代码进行自定义 **目标语言**。包含去广告部分规则，可在编辑参数中启用
+> 拦截 YouTube 原文字幕并实时翻译，内置五级引擎自动回退（百度 API -> Edge -> 腾讯 TranSmart -> Google GTX -> Google Dict），支持多种显示模式、同语言跳过、15 分钟冷却记忆、短缓存去重及长视频超时保底。模块默认使用简体中文译文在上的双语模式，支持在 **[编辑参数](https://github.com/LOWERTOP/Shadowrocket?tab=readme-ov-file#%E7%BC%96%E8%BE%91%E5%8F%82%E6%95%B0)** 内自定义 **仅译文/译文在上/译文在下** 模式及支持填写标准的 Google 语言代码进行自定义 **目标语言**。包含 [Maasea](https://github.com/Maasea/sgmodule) 去广告规则，可在编辑参数中启用
 > 
 > [![安装模块 双语字幕](https://img.shields.io/static/v1?label=安装模块&message=双语字幕&color=grey&logo=educative&logoColor=white&labelColor=blue&messageColor=white)](https://lowertop.github.io/Shadowrocket-First/redirect.html?url=shadowrocket://install?module=https://raw.githubusercontent.com/LOWERTOP/Shadowrocket-First/main/YouTubSub.module "一键安装本模块")
 
